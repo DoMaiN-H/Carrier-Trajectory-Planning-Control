@@ -1,0 +1,38 @@
+{
+  "title": "Liu 等预测实验的文献配置",
+  "source_id": "liu2017",
+  "locator": "PDF 第4、8–9页",
+  "data_origin": "数学模型输出叠加白噪声的仿真序列",
+  "channels": [
+    "pitch",
+    "roll",
+    "yaw",
+    "heave"
+  ],
+  "sampling_frequency_hz": 1,
+  "history_samples": 50,
+  "history_window_s": 50,
+  "prediction_horizon_s": 15,
+  "sequence_split": {
+    "total_duration_s": 2300,
+    "initial_development_duration_s": 500,
+    "subsequent_test_duration_s": 1800,
+    "development_overlapping_windows": 436,
+    "training_windows": 400,
+    "parameter_optimization_test_windows": 36,
+    "order": "按时间先后从同一仿真序列切分。"
+  },
+  "reported_noise": {
+    "distribution_description": "白噪声",
+    "author_statistic_label": "variance",
+    "angular_reported_value": 0.01,
+    "angular_unit_as_printed": "deg",
+    "heave_reported_value": 0.05,
+    "heave_unit_as_printed": "m",
+    "standard_deviation_deg": null,
+    "standard_deviation_m": null,
+    "reason": "正文使用方差一词，所标单位却是角度和长度，无法唯一推出随机采样所需的标准差。"
+  },
+  "random_seed": null,
+  "interpretation": "15 秒是此文的预设预测时长。数据只复现试验设计；独立波列上各提前量的预测误差需要另行测量。"
+}

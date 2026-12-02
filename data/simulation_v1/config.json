@@ -1,0 +1,148 @@
+{
+  "title": "运动平台与无杆牵引车组的首版等效仿真配置",
+  "path_base": "项目根目录",
+  "scope": "用于数值研究的理想化移动平台、牵引车和无动力被牵引机体。终端容差来自本轮任务要求。响应增益及轮胎默认值是试验假设。",
+  "source_papers": {
+    "kinematics": {
+      "path": "reference/PDFs/基于CL-RRT与MPC的舰载机牵引系统路径规划.pdf",
+      "locator": "PDF 第3页，印刷第1747页，图2及式(1)。"
+    },
+    "tire": {
+      "path": "reference/PDFs/舰载机无杆式牵引车横摆稳定性控制.pdf",
+      "locator": "PDF 第2、4、6页，对应印刷第944、946、948页。式(1)给出规则谐波，式(16)涉及牵引车的侧偏刚度，式(28)拟合刚度与垂向载荷，式(29)给出飞机后轮的小侧偏关系。"
+    }
+  },
+  "wave_and_deck": {
+    "input_path": "data/literature/wave_elevation.json",
+    "output_path": "data/simulation_v1/deck_motion.json",
+    "forcing": "沿用已有12组随机相位谐波。对每个波面分量采用相应通道的线性增益及相移，在同一时间轴叠加，输出周期稳态响应。",
+    "coordinates": {
+      "x": "平台纵向向前",
+      "y": "平台横向向左",
+      "z": "向上",
+      "roll": "绕+x按右手定则，正值对应左侧上抬",
+      "pitch": "绕+y按右手定则，正值对应前端下俯",
+      "heave": "参考点沿+z位移"
+    },
+    "reference": "理想化平台的统一运动参考点。试验输出为该点升沉及平台姿态。",
+    "response_form": "令 z=i*omega*tau。波面为余弦约定的实信号。各分量复幅值乘以 H(omega) 后取实部叠加。下列旋转增益已包含假定来浪方向的投影。",
+    "response_origin": "为定性对照选定的平滑、因果、频率相关的试验响应。各通道共用波面相位，零输入得到零响应。",
+    "transfer": {
+      "heave": {
+        "formula": "K/(1+z)^2",
+        "K": 0.75,
+        "K_unit": "m/m",
+        "tau_s": 0.9
+      },
+      "roll": {
+        "formula": "K*z/(1+z)^3",
+        "K": 3,
+        "K_unit": "deg/m",
+        "tau_s": 1.4
+      },
+      "pitch": {
+        "formula": "K*z/(1+z)^3",
+        "K": 1.5,
+        "K_unit": "deg/m",
+        "tau_s": 1
+      }
+    },
+    "active_channels": [
+      "heave",
+      "roll",
+      "pitch"
+    ],
+    "assumed_zero_channels": [
+      "surge",
+      "sway",
+      "yaw"
+    ],
+    "derivatives": "对同一谐波响应解析求一阶、二阶导数。角度输出为度，转入动力学计算时统一换算为弧度。"
+  },
+  "towing": {
+    "idealisation": "平面两刚体，单转动铰接。牵引车抱起被牵引机体的前轮，以前轮中心为抱轮点。",
+    "connection": {
+      "aircraft_hitch": "nose_wheel_center",
+      "tractor_hitch": "equivalent_rear_axle_midpoint",
+      "longitudinal_hitch_offset_m": 0,
+      "lateral_hitch_offset_m": 0,
+      "ground_contact_groups": [
+        "tractor_front_axle",
+        "tractor_rear_axle",
+        "aircraft_main_gear"
+      ],
+      "origin": "图2中的同轴近似。抱起前轮的支承载荷经托架传递。"
+    },
+    "state": [
+      "aircraft_equivalent_main_axle_x_m",
+      "aircraft_equivalent_main_axle_y_m",
+      "aircraft_heading_rad",
+      "tractor_minus_aircraft_heading_rad"
+    ],
+    "input": [
+      "signed_tractor_rear_axle_speed_m_per_s",
+      "equivalent_tractor_front_steering_angle_rad"
+    ],
+    "motion_direction": "正速度表示前进，负速度表示倒车。换向通过零速，车体航向连续。",
+    "geometry_reference": "首版将被牵引机体的等效主轮轴中点与机体平面包围框中心重合，以此统一状态、站位及验收参考点。",
+    "assumed_bbox_center_to_equivalent_main_axle_m": [
+      0,
+      0
+    ],
+    "actuator_model": "理想输入直接施加",
+    "sensor_model": "直接读取模型状态",
+    "model_boundary": "无滑运动学生成名义运动。轮胎层评估接触力与附着可行性；产生实际侧滑位移需要用受力推进的动力学模型。"
+  },
+  "tire_contact": {
+    "type": "linear_small_slip_with_combined_friction_limit",
+    "source_scope": "采用戚基艳等式(16)、(29)的小侧偏线性关系。原文式(28)给出载荷与刚度的拟合。本版只保留名义载荷处的等效刚度，以下数值为试验假设。",
+    "coefficient_of_friction": 0.6,
+    "friction_unit": "1",
+    "friction_scope": "全程、各接地组使用同一个常数。0.60 为本次选取的名义值，尚无目标表面的标定。",
+    "normalized_nominal_cornering_stiffness_per_rad": 8,
+    "stiffness_assumption": "每个接地组取 C_alpha=8*Fz_nominal，单位 N/rad。8 为统一的数值试验假设；C_alpha 在一个试次内固定。Fz_nominal 是对应组的名义法向载荷。",
+    "sign": "alpha 为接地点速度相对于轮平面的横向偏角，向轮的正侧为正。小角度用弧度。侧向力对抗相对横向运动。",
+    "lateral_force_linear": "Fy_trial=-C_alpha*alpha",
+    "friction_limit": "受载时 hypot(Fx,Fy)<=mu*Fz。给定可行的 Fx 后，Fy 以 sqrt((mu*Fz)^2-Fx^2) 为绝对值上限。所需纵向力超限时记录附着不可行。Fz<=0 时接触力为零。",
+    "zero_speed": "静止时按所需切向力与静态附着容量比较。记录保持可行或超限，避免用零纵向速度求侧偏角。",
+    "interpretation": "线性关系描述小侧偏。限幅用于附着检查，预测换向全过程的实际滑移和漂移还依赖车辆动力学。"
+  },
+  "terminal_pose": {
+    "frame": "甲板平面坐标系",
+    "body": "被牵引机体",
+    "reference": "以机体平面包围框中心为等效评价点；目标采用相同参考点。",
+    "position_metric": "hypot(x_actual-x_target,y_actual-y_target)",
+    "position_tolerance_m": 0.5,
+    "heading_metric": "abs(((heading_actual_deg-heading_target_deg+180) mod 360)-180)",
+    "heading_tolerance_deg": 1,
+    "comparison": "<=",
+    "combine": "AND",
+    "evaluation_instant": "规定任务终点的最后一个样本",
+    "dwell_required": false,
+    "terminal_speed_required_for_pose_metric": false,
+    "origin": "用户指定位置和航向阈值；将“位置误差”解释为平面欧氏距离，按包含边界处理。",
+    "boundary_examples": [
+      {
+        "dx_m": 0.3,
+        "dy_m": 0.4,
+        "heading_actual_deg": -179.5,
+        "heading_target_deg": 179.5,
+        "expect_pass": true
+      },
+      {
+        "dx_m": 0.4,
+        "dy_m": 0.4,
+        "heading_actual_deg": 0,
+        "heading_target_deg": 0,
+        "expect_pass": false
+      },
+      {
+        "dx_m": 0,
+        "dy_m": 0,
+        "heading_actual_deg": 1.001,
+        "heading_target_deg": 0,
+        "expect_pass": false
+      }
+    ]
+  }
+}

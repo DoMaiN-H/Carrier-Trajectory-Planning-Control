@@ -1,0 +1,388 @@
+{
+  "title": "仿真输入、来源和待补数据",
+  "path_base": "项目根目录",
+  "simulation_inputs": {
+    "simplified_model": {"path": "data/simulation_v1/config.json", "purpose": "首版车组、轮胎、摩擦系数、平台响应假设及终端位姿验收。"},
+    "synthetic_deck_motion": {"path": "data/simulation_v1/deck_motion.json", "purpose": "与既有12组波面严格对齐的参考点升沉、横摇、纵摇及解析导数。"}
+  },
+  "artifacts": {
+    "sea_states": {
+      "path": "data/literature/sea_states.json",
+      "purpose": "4 个文献海况算例的统计量"
+    },
+    "wave_elevation": {
+      "path": "data/literature/wave_elevation.json",
+      "purpose": "根据文献海况独立生成的单点海面高程时序，含采样时间轴与复算信息"
+    },
+    "prediction_benchmark": {
+      "path": "data/literature/prediction_benchmark.json",
+      "purpose": "论文预测实验的采样、滑窗、测试划分和噪声记法"
+    },
+    "civil_tow": {
+      "path": "data/literature/civil_tow_reference.json",
+      "purpose": "同一篇民航机场文献中的车组几何、质量和滚阻，对照对象为 A320-200 WV000"
+    },
+    "wang_review_evidence": {
+      "path": "data/literature/wang_review_evidence.json",
+      "purpose": "Wang 综述的直接引文[21]、[25]、[31]及沿[25]追溯的田间辨识研究。"
+    },
+    "civil_motion_observations": {
+      "path": "data/literature/civil_motion_observations.json",
+      "purpose": "科考船两个航次的横摇、纵摇和升沉，3段实测记录。"
+    },
+    "civil_response_reference": {
+      "path": "data/literature/civil_response_reference.json",
+      "purpose": "圆盘浮标有、无系泊的规则波水池试验，18个周期的升沉和横摇响应幅值。"
+    },
+    "civil_contact_reference": {
+      "path": "data/literature/civil_contact_reference.json",
+      "purpose": "9组湿混凝土胎面试块滑动试验和2组整车锁轮横向牵拉试验。"
+    },
+    "civil_articulation_observations": {
+      "path": "data/literature/civil_articulation_observations.json",
+      "purpose": "商用拖挂车相机与车载参考的铰接角配对时序，保留3个完整文件的数据。"
+    },
+    "civil_docking_reference": {
+      "path": "data/literature/civil_docking_reference.json",
+      "purpose": "农机对接、乘用车充电泊车及机器人停驻判定的独立对照。"
+    }
+  },
+  "existing_inputs": {
+    "environment": {
+      "path": "data/Carrier_Environment.json",
+      "station_reference": "停机位以飞机外包围框中心对齐站位中心。"
+    },
+    "stations": {
+      "path": "data/甲板功能站位位姿参数.json",
+      "status": "28 个站位有数值航向。与环境文件比对时需要统一角度范围。"
+    },
+    "outline": {
+      "path": "data/FA-18EF_folded_outline.json",
+      "object_key": "outline",
+      "units": "m",
+      "frame": {
+        "origin": "机鼻尖点",
+        "positive_x": "向飞机右侧",
+        "positive_y": "向机尾"
+      },
+      "geometry_quality": "文件记载为按投影及尺寸标定的二维轮廓。",
+      "checks": {
+        "point_records": 46,
+        "closed": true,
+        "valid_polygon": true,
+        "extent_matches_declared_length_and_width": true
+      }
+    }
+  },
+  "sources": {
+    "cheng2022": {
+      "path": "reference/PDFs/Prediction_and_Compensation_Model_of_Longitudinal_and_Lateral_Deck_Motion_for_Automatic_Landing_Guidance_System.pdf",
+      "locator": "PDF 第18页，表1。平均周期沿用表头。"
+    },
+    "liu2017": {
+      "path": "reference/PDFs/A_Prediction_Method_for_Deck_Motion_of_Aircraft_Carrier_Based_on_Particle_Swarm_Optimization_and_Kernel_Extreme_Learning_Machine.pdf",
+      "locator": "PDF 第4、8、9页，印刷第1294、1298、1299页。训练与测试样本划分见正文。"
+    },
+    "sun2024": {
+      "path": "reference/PDFs/基于CL-RRT与MPC的舰载机牵引系统路径规划.pdf",
+      "locator": "印刷第1747页图2、第1751页第5节。模型参考点和算例几何。"
+    },
+    "yu2020": {
+      "path": "reference/PDFs/Mathematical Problems in Engineering - 2020 - Yu - Trajectory Planning and Tracking for Carrier Aircraft‐Tractor System.pdf",
+      "locator": "PDF 第14页表4、5，第15–16页换向算例，第23页数据声明。"
+    },
+    "qi2020": {
+      "path": "reference/PDFs/舰载机无杆式牵引车横摆稳定性控制.pdf",
+      "locator": "表1给出研究对象的结构参数，表2给出仿真结果。"
+    },
+    "qi2024": {
+      "path": "reference/PDFs/Study on lateral stability control of carrier-based aircraft towbarless tractor system.pdf",
+      "locator": "PDF 第5–6页的小侧偏假设，第8–10页的数值对照。"
+    },
+    "nan2024": {
+      "path": "reference/PDFs/Winch_Traction_Dynamics_for_a_Carrier-Based_Aircraft_Under_Trajectory_Control_on_a_Small_Deck_in_Complex_Sea_Conditions.pdf",
+      "locator": "PDF 第12–13页表2、3为绞车牵引研究的机体、机轮与起落架数据，第24–25页为模型间数值对照。"
+    },
+    "misra2019": {
+      "path": "reference/PDFs/Modeling_and_Simulation_of_UAV_Carrier_Landings.pdf",
+      "locator": "PDF 第3页表1给出F/A-18 HARV质量与三维转动惯量，第11–12页及图12描述ONR SCONE外部时间记录与三角拟合，第20页列出数据提供方。"
+    },
+    "zhou2022": {
+      "doi": "10.1088/1742-6596/2235/1/012005",
+      "path": "reference/PDFs/Model_predictive_control_for_automatic_carrier_landing_considering_ship_motion.pdf",
+      "locator": "PDF 第5–8页（印刷第4–7页）：升沉成形滤波器及将船体运动仅作未预测扰动的名义受约束MPC对照。"
+    },
+    "lungu2022": {
+      "doi": "10.3390/aerospace9110644",
+      "path": "reference/PDFs/Backstepping-_and_Sliding_Mode-Based_Automatic_Carrier_Landing_System_with_Deck_Motion_Estimation_and_Compensation.pdf",
+      "locator": "PDF 第7、12–14、21–22、29–30页：CVN-65船体质心至甲板三维偏置[-68,-3,-20]^T m、在线自适应滤波与跟踪微分器、实用稳定终极有界球及四海况配对补偿对照。"
+    },
+    "kistyarev2025": {
+      "doi": "10.1007/s42496-025-00249-5",
+      "path": "reference/PDFs/Unmanned_FA-18_Aircraft_Landing_Control_on_Aircraft_Carrier_in_Adverse_Conditions.pdf",
+      "locator": "PDF 第2、5、7、9页：F/A-18 HARV质量15000 kg与俯仰惯量205000 kg·m^2、四阶升沉/纵摇成形滤波器、舰艉81 m纵向力臂及有限时间扰动观测器对照。"
+    },
+    "buelta_civil": {
+      "doi": "10.1002/rnc.70300",
+      "url": "https://onlinelibrary.wiley.com/doi/full/10.1002/rnc.70300",
+      "locator": "第2节构型，第5节表1、表2、式(9)和相邻正文。机场地面推出。"
+    },
+    "ittc_waves": {
+      "url": "https://www.ittc.info/media/11888/75-02-07-021.pdf",
+      "locator": "ITTC Seakeeping Experiments，7.5-02-07-02.1，式(5)及相邻的平均周期定义。"
+    },
+    "wang2020": {
+      "doi": "10.1016/j.cja.2020.06.020",
+      "path": "reference/PDFs/Wang 等 - 2020 - A review on carrier aircraft dispatch path planning and control on deck.pdf",
+      "locator": "第3.1、3.4、6.4节及参考文献。"
+    },
+    "leng_minor_2017": {
+      "doi": "10.1109/TITS.2016.2572208",
+      "url": "https://doi.org/10.1109/TITS.2016.2572208",
+      "locator": "Wang 综述[21]。"
+    },
+    "karkee_steward_2010": {
+      "doi": "10.1016/j.jterra.2010.05.005",
+      "url": "https://doi.org/10.1016/j.jterra.2010.05.005",
+      "locator": "Wang 综述[25]。"
+    },
+    "park_et_al_2004": {
+      "doi": "10.1109/ROBOT.2004.1302405",
+      "url": "https://pure.korea.ac.kr/en/publications/control-of-a-mobile-robot-with-passive-multiple-trailers/",
+      "locator": "Wang 综述[31]。"
+    },
+    "karkee_steward_2011": {
+      "doi": "10.1016/j.compag.2011.04.005",
+      "url": "https://doi.org/10.1016/j.compag.2011.04.005",
+      "locator": "沿综述[25]的同作者后续研究。"
+    },
+    "amundsen_nav": {
+      "doi": "10.5884/12447",
+      "url": "https://doi.org/10.5884/12447",
+      "locator": "ArcticNet / Amundsen Science，NAV 数据产品，逐段查询收在观测文件。"
+    },
+    "tan2026": {
+      "doi": "10.3390/jmse14141257",
+      "url": "https://doi.org/10.3390/jmse14141257",
+      "locator": "表8定量数据，表9用于检查原文内部一致性。"
+    },
+    "wan2025": {
+      "doi": "10.3390/jcs9080394",
+      "url": "https://doi.org/10.3390/jcs9080394",
+      "locator": "表3、4和5，湿混凝土上胎面橡胶试块。"
+    },
+    "smith2017": {
+      "url": "https://www.unsw.edu.au/content/dam/pdfs/engineering/civil-environmental/water-research-laboratory/publications/WRL-TR2017-07-Vehicle-Stability-Testing-for-Flood-Flows.pdf",
+      "locator": "UNSW WRL TR 2017/07，第5.3节表5-2。"
+    },
+    "desaxe_cambridge_data": {
+      "doi": "10.17863/CAM.72014",
+      "url": "https://doi.org/10.17863/CAM.72014",
+      "locator": "MATLAB files.zip 中三份日期标记的图文件，论文 DOI 10.1109/TVT.2021.3091759。"
+    },
+    "blume2018": {
+      "doi": "10.15150/lt.2018.3176",
+      "url": "https://doi.org/10.15150/lt.2018.3176",
+      "locator": "图5、控制模型说明及表1。"
+    },
+    "schwesinger2016": {
+      "doi": "10.1109/IVS.2016.7535380",
+      "url": "https://doi.org/10.1109/IVS.2016.7535380",
+      "locator": "第X节，充电板泊车精度要求与实测终点偏差。"
+    },
+    "nav2": {
+      "url": "https://ros-navigation.github.io/mkdocs.nav2.org/lyrical/configuration_and_development/configuration_guide/core_servers/bt_plugins/actions/CheckStopStatus/",
+      "locator": "Lyrical 版文档的 duration_stopped 默认值。"
+    },
+    "liu_ast_2019": {
+      "doi": "10.1016/j.ast.2018.11.027",
+      "path": "reference/PDFs/Trajectory planning and tracking control for towed carrier aircraft system.pdf",
+      "locator": "PDF 全文第 830–838 页：第 831 页式 (1) 5 状态纯运动学、第 831/835 页半径 7+1 m 单圆避障、第 833–836 页辛伪谱离线规划与 T=0.5 s 在线 RHC（步耗 ~9 ms）及第 837 页未限幅加速度高频跳变。"
+    },
+    "belmont2019": {
+      "doi": "10.1016/j.apor.2019.01.027",
+      "path": "reference/PDFs/Obtaining the distribution of quiescent periods from the power spectral densities of Sea waves.pdf",
+      "locator": "PDF 全文第 65–72 页：第 66 页长任务短时高危子阶段 QPP 界定、第 65–70 页由波谱半解析求平静期分布、第 70 页引用 Tucker 等 (1984) 论证波面合成须采用 Rayleigh 随机幅值。"
+    },
+    "cademartori2023": {
+      "doi": "10.1016/j.oceaneng.2023.114822",
+      "path": "reference/PDFs/A review on ship motions and quiescent periods prediction models.pdf",
+      "locator": "PDF 全文第 1–14 页：第 3 页 NATO STANAG 4154 起降 RMS 极限与 Colwell 6 s QP 门槛、第 3/8/12 页向后看预报 5–10 s（上限 10–15 s）瓶颈、第 6/11 页横摇粘性阻尼限制及第 11 页原生直接多步预测与模型推理闭环展望。"
+    }
+  },
+  "data_gaps": [
+    {
+      "topic": "车组构型和参考点",
+      "evidence": [
+        "sun2024",
+        "yu2020",
+        "buelta_civil",
+        "wang2020",
+        "park_et_al_2004",
+        "misra2019",
+        "kistyarev2025",
+        "lungu2022"
+      ],
+      "available": "现有轮廓可用机体包围框中心作几何评价。独立民航算例含车辆轴距和抱轮偏置。 增补了无动力拖挂系统的真实倒车研究，可对照参考点选在不同车体时的误差定义。",
+      "project_values": {
+        "drive_and_steering_layout": null,
+        "tractor_contact_geometry_m": null,
+        "aircraft_bbox_center_to_main_axle_vector_m": null
+      },
+      "needed": "核对真实设备构型时需尺寸图。首版按简化模型将抱轮点与牵引车后轴中点重合，并将等效主轮轴中点作为泊位参考点。",
+      "related_artifacts": [
+        "wang_review_evidence",
+        "civil_tow"
+      ]
+    },
+    {
+      "topic": "车机外廓与占用",
+      "evidence": [
+        "yu2020"
+      ],
+      "available": "飞机折翼轮廓已有文件。参考论文的占用表描述该文的场景。 公开的轮廓和占用资料仍须与具体车组或每次试验的场景相匹配。",
+      "project_values": {
+        "tractor_outline_m": null,
+        "occupied_stations_per_trial": null
+      },
+      "needed": "牵引车轮廓，以及每场试验采用的占用清单。",
+      "related_artifacts": [
+        "civil_tow"
+      ]
+    },
+    {
+      "topic": "船体响应与甲板时序",
+      "evidence": [
+        "cheng2022",
+        "misra2019",
+        "amundsen_nav",
+        "tan2026",
+        "zhou2022",
+        "lungu2022",
+        "kistyarev2025"
+      ],
+      "available": "已有海况统计和合成海面高程。Misra 文中给出了外部记录的拟合示例。 现有民用科考船实测运动可供外部预测检验；另有浮标的规则波响应幅值可检验频域计算。两者分别属于不同试验对象。",
+      "project_values": {
+        "matched_complex_response_operators": null,
+        "synchronised_motion_record": null,
+        "motion_reference_point_and_frame": null
+      },
+      "needed": "标定特定船体时需匹配工况和参考点的实测资料。首版采用 simulation_inputs 中的合成运动。",
+      "related_artifacts": [
+        "civil_motion_observations",
+        "civil_response_reference"
+      ]
+    },
+    {
+      "topic": "湿滑、轮载与停车",
+      "evidence": [
+        "qi2020",
+        "qi2024",
+        "nan2024",
+        "buelta_civil",
+        "leng_minor_2017",
+        "karkee_steward_2010",
+        "karkee_steward_2011",
+        "wan2025",
+        "smith2017"
+      ],
+      "available": "独立民航算例含滚动阻力和静态轴荷资料。Nan 表3的刚度描述起落架弹性。 现有独立的湿混凝土滑动、干湿锁轮牵拉和农具动态模型辨识对照。",
+      "project_values": {
+        "wheel_normal_loads_after_lift_N": null,
+        "wet_combined_slip_characteristics": null,
+        "near_zero_slip_and_brake_hold_data": null
+      },
+      "needed": "实物标定仍需对应条件下的测力数据。首版采用名义常刚度、小侧偏模型和统一常值摩擦系数。",
+      "related_artifacts": [
+        "civil_contact_reference",
+        "wang_review_evidence"
+      ]
+    },
+    {
+      "topic": "执行器与传感器",
+      "evidence": [
+        "liu2017",
+        "qi2024",
+        "desaxe_cambridge_data",
+        "blume2018",
+        "lungu2022",
+        "kistyarev2025"
+      ],
+      "available": "可复现论文的合成观测采样设置。 新增商用拖挂车原始角度序列与参考读数，以及由转向阶跃响应辨识的农机一阶时间常数。纯时延需单独测量。",
+      "project_values": {
+        "actuator_delay_s": null,
+        "measurement_delay_s": null,
+        "measurement_noise_standard_deviation_by_channel": null
+      },
+      "needed": "首版采用理想输入和状态。设备标定阶段另需同步输入、输出记录。",
+      "related_artifacts": [
+        "civil_articulation_observations",
+        "civil_docking_reference"
+      ]
+    },
+    {
+      "topic": "独立验证与泊位验收",
+      "evidence": [
+        "yu2020",
+        "misra2019",
+        "desaxe_cambridge_data",
+        "blume2018",
+        "schwesinger2016",
+        "nav2"
+      ],
+      "available": "文献给出对照方法与曲线，Yu 等第23页说明原始数据未公开。 取得独立铰接角参照及民用对接的真实终点偏差，另有其他设备的容差和停驻计时定义。完整试验车组的平面真值轨迹仍缺。",
+      "project_values": {
+        "ground_truth_trajectory": null,
+        "position_tolerance_longitudinal_and_lateral_m": null,
+        "position_tolerance_planar_euclidean_m": 0.5,
+        "heading_tolerance_deg": 1.0,
+        "stationary_speed_threshold_m_per_s": null,
+        "hold_duration_s": null
+      },
+      "needed": "独立车组轨迹用于外部验证。用户已指定终端平面距离和最短航向角差容差；分轴容差、速度和保持时间不参加本版位姿验收。",
+      "related_artifacts": [
+        "civil_articulation_observations",
+        "civil_docking_reference"
+      ]
+    }
+  ],
+  "null_meaning": "当前资料尚不足以为本项目赋值。",
+  "validation_uses": [
+    {
+      "question": "预测器能提前多久跟上真实运动？",
+      "artifacts": [
+        "prediction_benchmark",
+        "civil_motion_observations"
+      ],
+      "method": "先按航次分组，再在组内截窗。两个2023年片段属于同一航次。各提前量与当前值保持基线作配对，分别报告横摇、纵摇和升沉误差。",
+      "limitation": "仅两个航次，缺少对应的同步入射波记录及测点偏置。"
+    },
+    {
+      "question": "波浪响应换算的单位和幅值是否正确？",
+      "artifacts": [
+        "civil_response_reference"
+      ],
+      "method": "按浮标构型和周期单独检查升沉、横摇的幅值比及单位，规则波输入采用波幅。",
+      "limitation": "浮标表8未给相位，与科考船记录没有配对关系。"
+    },
+    {
+      "question": "低速接触与车载估计误差能否分别评价？",
+      "artifacts": [
+        "civil_contact_reference",
+        "civil_articulation_observations",
+        "wang_review_evidence"
+      ],
+      "method": "按载荷、水膜和滑动方向分组检查接触力。另在车载角度记录上比较相机与参考传感器，按整段给出偏差、RMSE与高分位误差。",
+      "limitation": "车载观测误差、侧滑和轮胎附着系数是三个独立量。"
+    },
+    {
+      "question": "到位精度、停车保持与转向响应怎样区分？",
+      "artifacts": [
+        "civil_docking_reference",
+        "wang_review_evidence"
+      ],
+      "method": "分别记录末端参考点、纵横向和航向误差以及驻留期间漂移。评价时标明车载估计或独立测量，并分开汇报正向与倒向。",
+      "limitation": "本项目的终端位姿按平面距离0.5 m、航向角差1°验收。驻留漂移可作为独立观测。"
+    }
+  ]
+}

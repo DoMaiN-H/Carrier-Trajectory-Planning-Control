@@ -1,0 +1,293 @@
+{
+  "title": "无杆牵引系统分层物理参数与算法冻结配置（V1 / V2 / M0）",
+  "version": "2.1",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "mass": "kg",
+    "force": "N",
+    "angle": "rad",
+    "inertia": "kg*m^2",
+    "cornering_stiffness": "N/rad"
+  },
+  "constants": {
+    "g0": 9.81
+  },
+  "vehicle_sets": {
+    "V1": {
+      "purpose": "平甲板无滑运动学与正反换向几何复核",
+      "sources": ["sun2024", "yu2020"],
+      "tractor": {
+        "wheelbase_m": 5.0,
+        "width_m": 5.0,
+        "hitch_type": "on_axle_rear"
+      },
+      "aircraft": {
+        "wheelbase_m": 10.0,
+        "folded_width_m": 10.0,
+        "b_ME_A_m": [0.0, 0.0]
+      },
+      "limits": {
+        "v_min_m_s": -1.5,
+        "v_max_m_s": 1.5,
+        "beta_max_rad": 1.5707963267948966,
+        "delta_lim_reverse_rad": 0.4636476090008061
+      }
+    },
+    "V2": {
+      "purpose": "摇摆甲板横摆稳定性与侧向动力学复核（保留直升机参数来源链）",
+      "sources": ["qi2020", "qi2024"],
+      "tractor": {
+        "mass_kg": 1000.0,
+        "a_m": 0.576,
+        "b_m": 1.153,
+        "wheelbase_m": 1.729,
+        "c_H_m": -1.153,
+        "cg_height_m": 0.30,
+        "Iz_kg_m2": 385.09
+      },
+      "aircraft": {
+        "mass_kg": 25000.0,
+        "a_A_m": 9.90,
+        "b_A_m": 1.10,
+        "wheelbase_m": 11.00,
+        "cg_height_m": 2.67,
+        "main_axle_cornering_stiffness_N_per_rad": 551272.0
+      },
+      "tire_formula": {
+        "tractor_axle_C_alpha_expr": "2 * (7.3741 * N_axle - 2302.0)"
+      }
+    },
+    "M0": {
+      "purpose": "主对照固定翼舰载机（F/A-18）—甲板重型四驱无杆牵引车成套基准",
+      "sources": ["misra2019", "kistyarev2025", "yu2020", "nan2024", "qi2020"],
+      "tractor": {
+        "mass_kg": 5000.0,
+        "mass_sensitivity_kg": [8000.0, 12000.0],
+        "a_m": 1.20,
+        "b_m": 1.40,
+        "wheelbase_m": 2.60,
+        "c_H_m": -1.40,
+        "M1_off_axle_m": 0.0,
+        "cg_height_m": 0.45,
+        "hitch_height_m": 0.45,
+        "track_width_m": 2.00,
+        "roll_stiffness_front_share": 0.45,
+        "inertia_body_kg_m2": [2740.0, 7690.0, 9770.0],
+        "outline_rect_m": {
+          "length": 4.20,
+          "width": 2.40,
+          "front_overhang_from_front_axle_m": 0.90,
+          "rear_overhang_from_rear_axle_m": 0.70,
+          "bounds_about_hitch_H_m": {
+            "x_min": -0.70,
+            "x_max": 3.50,
+            "y_min": -1.20,
+            "y_max": 1.20
+          }
+        }
+      },
+      "aircraft": {
+        "mass_kg": 15119.3,
+        "mass_sensitivity_kg": [20000.0],
+        "inertia_body_kg_m2": [31183.8, 205125.8, 230414.5],
+        "a_A_m": 5.40,
+        "b_A_m": 0.60,
+        "wheelbase_m": 6.00,
+        "cg_height_m": 2.20,
+        "hitch_height_m": 0.45,
+        "main_gear_track_width_m": 4.00,
+        "outline_path": "data/FA-18EF_folded_outline.json",
+        "stations_from_nose_tip_m": {
+          "nose_tip": 0.0,
+          "nose_gear_hitch_H": 4.200,
+          "bbox_and_station_eval_E": 9.155,
+          "aircraft_cg_G_A": 9.600,
+          "main_gear_midpoint_M": 10.200,
+          "tail_end": 18.310
+        },
+        "b_ME_A_m": [1.045, 0.0]
+      },
+      "tire_and_contact": {
+        "mu_nominal": 0.60,
+        "mu_wet_sensitivity": [0.40, 0.50],
+        "normalized_cornering_stiffness_per_rad": 8.0,
+        "rolling_resistance_baseline": [0.0, 0.0, 0.0],
+        "rolling_resistance_sensitivity": [0.01, 0.01, 0.02],
+        "drive_distribution_4wd": [0.40, 0.60, 0.0],
+        "brake_distribution_4wd": [0.40, 0.60, 0.0],
+        "drive_distribution_rwd_ablation": [0.0, 1.0, 0.0],
+        "brake_distribution_rwd_ablation": [0.35, 0.65, 0.0]
+      }
+    }
+  },
+  "predictor": {
+    "primary_model": "direct_multistep_ridge_var",
+    "recursive_var_ablation": true,
+    "dt_sample_s": 0.25,
+    "history_window_s": 120.0,
+    "legacy_history_window_s": 60.0,
+    "history_samples": 480,
+    "var_lag_candidates": [24, 32, 40],
+    "ridge_alpha_candidates": [0.01, 0.1, 1.0, 5.0],
+    "valid_horizon_range_s": [5.0, 8.0],
+    "Hd_criterion": "RMSE_VAR(tau) <= 0.95 * min(RMSE_ZOH(tau), sigma_y, RMSE_damped_hold(tau))",
+    "risk_fusion_mode": "conditional_gaussian_quantile_q90",
+    "causal_envelope_quantile": 0.90,
+    "wiener_spectral_upper_bound": true,
+    "sea_state_mismatch_ablation": true,
+    "online_adaptive_ridge_var_ablation": true,
+    "external_ship_validation": "data/literature/civil_motion_observations.json",
+    "external_ship_validation_scope": "1Hz_mild_sea_external_predictor_degradation_check",
+    "kelm_benchmark": {
+      "kernel": "rbf",
+      "C_candidates": [1.0, 10.0, 100.0],
+      "gamma_candidates": [0.005, 0.02, 0.1]
+    }
+  },
+  "dynamics_simulator": {
+    "integrator": "linearly_implicit_rosenbrock_kkt",
+    "dt_sim_s": 0.01,
+    "dt_convergence_check_s": 0.005,
+    "v_stop_enter_m_s": 0.02,
+    "v_stop_exit_m_s": 0.04,
+    "v_eps_m_s": 0.05,
+    "v_eps_sensitivity_m_s": [0.02, 0.05, 0.10],
+    "tire_relaxation_length_sensitivity_m": [0.35, 0.50],
+    "enable_lateral_wheel_load_transfer": true,
+    "linear_slip_monitor_deg": 8.0,
+    "kkt_residual_tol": 1e-6,
+    "load_fixed_point_tol_N": 1e-3,
+    "max_load_fixed_point_iters": 12
+  },
+  "planner_hybrid_astar": {
+    "bucket_resolution": {
+      "dx_m": 0.5,
+      "dy_m": 0.5,
+      "dpsi_A_deg": 5.0,
+      "dbeta_deg": 5.0,
+      "dv_m_s": 0.5,
+      "dt_grid_s": 0.5
+    },
+    "speed_primitives_m_s": [-1.0, -0.5, 0.0, 0.5, 1.0, 1.5],
+    "accel_max_m_s2": 0.35,
+    "primitive_dt_s": [1.0, 2.0],
+    "wait_edge_dt_s": 1.0,
+    "physical_limits": {
+      "delta_max_deg": 35.0,
+      "delta_rate_max_deg_s": 20.0,
+      "beta_max_deg": 65.0
+    },
+    "tight_planning_limits": {
+      "delta_fwd_max_deg": 28.0,
+      "delta_rev_factor_of_arctan_LT_LA": 0.85,
+      "beta_max_deg": 50.0,
+      "rho_plan_max": 0.85
+    },
+    "collision_two_layer": {
+      "d_safe_solid_m": 0.80,
+      "d_edge_wheel_m": 0.80,
+      "self_overlap_check_mode": "articulation_angle_bound_only",
+      "collision_acceleration": "sdf_8disc_cover_plus_exact_shapely_sweep"
+    },
+    "decomposition_mode": "homotopy_hybrid_astar_plus_st_dp_with_wait",
+    "analytic_goal_capture_radius_m": 12.0,
+    "T_max_s": 240.0,
+    "cost": {
+      "L0_m": 100.0,
+      "T0_s": 100.0,
+      "w_L": 1.0,
+      "w_T": 1.0,
+      "w_G": 0.15,
+      "w_D_candidates": [0.0, 0.5, 1.0, 2.0, 5.0]
+    }
+  },
+  "tracker_and_baselines": {
+    "track_a_groups": [
+      "P_flat+C0_mean",
+      "P0+C0_mean",
+      "P_env+C0_mean",
+      "P1+C0_mean",
+      "P0+C1",
+      "P_env+C1",
+      "P1+C1",
+      "P_ora+C_ora"
+    ],
+    "track_b_ladder": ["C_kin", "C0_zoh", "C0_mean", "C1", "C_oracle"],
+    "track_b_frozen_reference_source": "P_flat_stage2_corridor_nlp_primary_with_P1_crosscheck",
+    "nmpc": {
+      "solver": "casadi_ipopt",
+      "discretization": "radau_iia_2pt_collocation",
+      "wheel_load_symbolic_formulation": "unrolled_2step_fixed_point_codegen",
+      "Ts_s": 0.10,
+      "N_steps": 30,
+      "soft_friction_penalty_w_sigma": 10000.0,
+      "terminal_riccati": {
+        "mode": "backward_time_varying_lyapunov_on_cruising_segment",
+        "v_ctrl_min_m_s": 0.20,
+        "zero_speed_tail_mode": "shrinking_horizon_terminal_pose_penalty",
+        "epsilon_decay_margin": 1e-3
+      },
+      "state_error_scales": {
+        "e_parallel_m": 0.5,
+        "e_perp_m": 0.5,
+        "e_psi_rad": 0.017453292519943295,
+        "e_beta_rad": 0.08726646259971647,
+        "e_v_parallel_m_s": 0.5,
+        "e_v_perp_m_s": 0.2,
+        "e_psi_dot_rad_s": 0.1,
+        "e_beta_dot_rad_s": 0.1
+      },
+      "input_scales": {
+        "F_d_N": 20000.0,
+        "delta_rad": 0.6108652381980153
+      },
+      "Q_diag_initial": [10.0, 20.0, 25.0, 6.0, 1.0, 2.0, 0.5, 0.5],
+      "Su_diag_initial": [0.1, 0.5],
+      "R_diag_initial": [0.05, 0.2],
+      "U_diag_initial": [0.5, 2.0]
+    },
+    "C_kin_sun2024": {
+      "source": "sun2024",
+      "forward_pure_pursuit_lookahead_m": 6.0,
+      "reverse_lq_Q_beta": 10.0,
+      "reverse_lq_R_delta": 1.0,
+      "speed_pi_gains": {
+        "kp": 8000.0,
+        "ki": 2000.0
+      }
+    }
+  },
+  "terminal_acceptance": {
+    "eval_point": "E",
+    "position_tolerance_m": 0.5,
+    "heading_tolerance_deg": 1.0,
+    "inclusive": true
+  },
+  "publication_and_figures": {
+    "target_journals": ["Chinese Journal of Aeronautics", "Aerospace Science and Technology"],
+    "figure_label_lang_v1": "zh",
+    "bilingual_switch_ready": true,
+    "column_width_mm": [88, 180],
+    "formats": ["pdf", "png_600dpi"],
+    "preregistered_primary_endpoints": [
+      {"question": "Q1", "scene": "S1", "comparison": "P_env vs P_flat", "metric": "peak_single_wheel_adhesion_rho_max"},
+      {"question": "Q2", "scene": "S2", "comparison": "P1 vs P_env", "metric": "critical_window_peak_single_wheel_adhesion_rho_max_crit", "secondary_horizon_limit_metric": "full_reverse_leg_rho_max"},
+      {"question": "Q3", "scene": "Track_B", "comparison": "C1 vs C0_mean", "metric": "terminal_eval_position_error_e_p_and_mcnemar_pass_rate"}
+    ],
+    "multiple_testing_correction": "Holm-Bonferroni_FWER_0.05",
+    "statistics": [
+      "median",
+      "iqr",
+      "hodges_lehmann_diff",
+      "bootstrap_95ci",
+      "paired_wilcoxon_two_sided_p",
+      "exact_mcnemar_for_binary_pass"
+    ],
+    "core_figure_groups": [
+      "路径规划结果图",
+      "轨迹跟踪误差对比图",
+      "控制效果响应图"
+    ]
+  }
+}

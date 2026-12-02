@@ -1,0 +1,93 @@
+{
+  "title": "波浪与甲板响应开发/验证/留出测试全量随机相位种子表（r1–r22）",
+  "version": "2.1",
+  "reference_wave_file": "data/literature/wave_elevation.json",
+  "reference_deck_file": "data/simulation_v1/deck_motion.json",
+  "synthesis_protocol": {
+    "spectrum": "ITTC 7.5-02-07-02.1 two-parameter modified Pierson-Moskowitz",
+    "duration_s": 900.0,
+    "legacy_compatible_prefix_s": 600.0,
+    "dt_s": 0.25,
+    "samples_per_series": 3600,
+    "n_harmonics_base": 1199,
+    "rng": "numpy.random.Generator(numpy.random.PCG64(phase_seed))",
+    "seed_formula": "20261000 + (sea_state + 1) * 100 + 20 + replicate_index",
+    "causal_history_window_s": 120.0,
+    "legacy_unidirectional_transfer_M_uni": {
+      "purpose": "单向同相兼容层，固定谐波幅值，与既有 deck_motion.json 逐点一致回归校验",
+      "amplitude_sampling": "deterministic_sqrt_2S_domega",
+      "heave": {"K": 0.75, "tau_s": 0.9},
+      "roll": {"K_deg_per_m": 3.0, "tau_s": 1.4},
+      "pitch": {"K_deg_per_m": 1.5, "tau_s": 1.0}
+    },
+    "directional_wave_slope_transfer_M_dir": {
+      "purpose": "主实验方向短峰波浪坡度 + 舰船横摇共振模型",
+      "amplitude_sampling": "rayleigh_random_complex_gaussian_tucker1984",
+      "amplitude_formula": "sqrt(2 * S(omega_n) * domega * E_n), E_n ~ Exp(1)",
+      "directional_spread_std_deg": 22.0,
+      "chi_primary_deg": 45.0,
+      "chi_reversal_deg": -45.0,
+      "chi_sensitivity_deg": [0.0, 45.0, -45.0, 90.0],
+      "stanag_4154_rms_reference": {"roll_deg": 2.5, "pitch_deg": 1.5, "heave_vel_m_s": 1.0},
+      "heave": {"type": "elevation_lowpass", "K": 0.75, "tau_z_s": 0.95},
+      "pitch": {"type": "longitudinal_slope_bandpass", "K_theta_deg": 1.95, "tau_theta_s": 1.05},
+      "roll": {"type": "transverse_slope_underdamped_resonance", "K_phi_deg": 1.65, "omega_r_rad_s": 0.55, "zeta_r": 0.18, "tau_roll_lp_s": 0.80}
+    }
+  },
+  "split_policy": {
+    "train_dev": ["r1"],
+    "validation_tuning": ["r2"],
+    "heldout_golden_trace": ["r3"],
+    "heldout_statistical_set": [
+      "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12",
+      "r13", "r14", "r15", "r16", "r17", "r18", "r19", "r20", "r21", "r22"
+    ],
+    "wilcoxon_n_per_sea_state": 20,
+    "wilcoxon_n_total": 80,
+    "wilcoxon_min_two_sided_p": 1.9073486328125e-6,
+    "departure_t0_golden_r3_s": [60.0, 120.0, 220.0, 380.0],
+    "departure_t0_statistical_r3_r22_s": 120.0
+  },
+  "sea_states": {
+    "3": {
+      "Hs_m": 1.0,
+      "T01_s": 3.6,
+      "r1": 20261421, "r2": 20261422, "r3": 20261423, "r4": 20261424,
+      "r5": 20261425, "r6": 20261426, "r7": 20261427, "r8": 20261428,
+      "r9": 20261429, "r10": 20261430, "r11": 20261431, "r12": 20261432,
+      "r13": 20261433, "r14": 20261434, "r15": 20261435, "r16": 20261436,
+      "r17": 20261437, "r18": 20261438, "r19": 20261439, "r20": 20261440,
+      "r21": 20261441, "r22": 20261442
+    },
+    "4": {
+      "Hs_m": 2.0,
+      "T01_s": 5.1,
+      "r1": 20261521, "r2": 20261522, "r3": 20261523, "r4": 20261524,
+      "r5": 20261525, "r6": 20261526, "r7": 20261527, "r8": 20261528,
+      "r9": 20261529, "r10": 20261530, "r11": 20261531, "r12": 20261532,
+      "r13": 20261533, "r14": 20261534, "r15": 20261535, "r16": 20261536,
+      "r17": 20261537, "r18": 20261538, "r19": 20261539, "r20": 20261540,
+      "r21": 20261541, "r22": 20261542
+    },
+    "5": {
+      "Hs_m": 3.2,
+      "T01_s": 6.4,
+      "r1": 20261621, "r2": 20261622, "r3": 20261623, "r4": 20261624,
+      "r5": 20261625, "r6": 20261626, "r7": 20261627, "r8": 20261628,
+      "r9": 20261629, "r10": 20261630, "r11": 20261631, "r12": 20261632,
+      "r13": 20261633, "r14": 20261634, "r15": 20261635, "r16": 20261636,
+      "r17": 20261637, "r18": 20261638, "r19": 20261639, "r20": 20261640,
+      "r21": 20261641, "r22": 20261642
+    },
+    "6": {
+      "Hs_m": 4.4,
+      "T01_s": 7.5,
+      "r1": 20261721, "r2": 20261722, "r3": 20261723, "r4": 20261724,
+      "r5": 20261725, "r6": 20261726, "r7": 20261727, "r8": 20261728,
+      "r9": 20261729, "r10": 20261730, "r11": 20261731, "r12": 20261732,
+      "r13": 20261733, "r14": 20261734, "r15": 20261735, "r16": 20261736,
+      "r17": 20261737, "r18": 20261738, "r19": 20261739, "r20": 20261740,
+      "r21": 20261741, "r22": 20261742
+    }
+  }
+}

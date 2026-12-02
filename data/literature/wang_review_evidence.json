@@ -1,0 +1,175 @@
+{
+  "title": "Wang 等综述引文与地面拖挂试验证据",
+  "review": {
+    "title": "A review on carrier aircraft dispatch path planning and control on deck",
+    "authors": [
+      "Xinwei Wang",
+      "Jie Liu",
+      "Xichao Su",
+      "Haijun Peng",
+      "Xudong Zhao",
+      "Chen Lu"
+    ],
+    "journal": "Chinese Journal of Aeronautics",
+    "volume": 33,
+    "issue": 12,
+    "pages": "3039–3057",
+    "published_online": "2020-07-09",
+    "issue_date": "2020-12",
+    "doi": "10.1016/j.cja.2020.06.020",
+    "url": "https://www.sciencedirect.com/science/article/pii/S1000936120302971",
+    "local_path": "reference/PDFs/Wang 等 - 2020 - A review on carrier aircraft dispatch path planning and control on deck.pdf",
+    "locators": [
+      {
+        "pdf_page": 4,
+        "printed_page": 3042,
+        "where": "第2节末尾引用[19]–[22]讨论铰接车组。第3.1节开始比较运动学和动力学。"
+      },
+      {
+        "pdf_page": 5,
+        "printed_page": 3043,
+        "where": "第3.1节续页引用[25]讨论低速近似。"
+      },
+      {
+        "pdf_page": 6,
+        "printed_page": 3044,
+        "where": "第3.4节提到[31]的铰接车辆模型。"
+      },
+      {
+        "pdf_page": 16,
+        "printed_page": 3054,
+        "where": "第6.4节讨论评价牵引车、评价被牵引对象以及正倒换向的区别。"
+      },
+      {
+        "pdf_page": 18,
+        "printed_page": 3056,
+        "where": "参考文献[21]、[25]、[31]题录。"
+      }
+    ]
+  },
+  "papers": [
+    {
+      "id": "leng_minor_2017",
+      "review_reference": 21,
+      "relationship": "综述直接引文",
+      "title": "Curvature-Based Ground Vehicle Control of Trailer Path Following Considering Sideslip and Limited Steering Actuation",
+      "authors": [
+        "Zhe Leng",
+        "Mark A. Minor"
+      ],
+      "publication": "IEEE Transactions on Intelligent Transportation Systems",
+      "year": 2017,
+      "volume": 18,
+      "issue": 2,
+      "pages": "332–348",
+      "doi": "10.1109/TITS.2016.2572208",
+      "evidence_url": "https://trid.trb.org/View/1449705",
+      "verification": "美国交通研究委员会收录的原作者摘要",
+      "object": "偏置铰接地面拖车",
+      "evidence_type": [
+        "数值仿真",
+        "实物试验"
+      ],
+      "finding": "作者对正向和倒向路径跟随作了对照，考虑侧滑与转向执行限制。比较控制器时，也将相同的限速和侧滑估计功能加到了基线上。",
+      "experimental_use": "在独立的通用拖挂试验中，让基线和试验组共享估计器、执行器限幅和限速逻辑，比较开放或关闭预览后的差值。",
+      "applicability": "从摘要核实了实验因素，设备延迟、湿表面附着系数及停车判据仍需对应测量。"
+    },
+    {
+      "id": "karkee_steward_2010",
+      "review_reference": 25,
+      "relationship": "综述直接引文",
+      "title": "Study of the open and closed loop characteristics of a tractor and a single axle towed implement system",
+      "authors": [
+        "Manoj Karkee",
+        "Brian L. Steward"
+      ],
+      "publication": "Journal of Terramechanics",
+      "year": 2010,
+      "volume": 47,
+      "issue": 6,
+      "pages": "379–393",
+      "doi": "10.1016/j.jterra.2010.05.005",
+      "evidence_url": "https://www.sciencedirect.com/science/article/abs/pii/S0022489810000534",
+      "verification": "出版社摘要、仿真结果节和结论",
+      "object": "农业拖拉机与单轴被牵引农具",
+      "evidence_type": [
+        "模型与实验响应比较",
+        "数值闭环分析"
+      ],
+      "finding": "作者使用时域和频域响应比较运动学、动力学和含轮胎松弛长度的模型。车速和转向输入频率都会影响模型差异。",
+      "experimental_use": "在同一类输入下分别比较时域误差和相位滞后。通过不同速度和输入频率检验纯滚动近似对本次仿真的影响。",
+      "applicability": "综述引述的速度来自特定农机研究。在另一种车辆、地面和操作条件下，须重新检验模型适用范围。"
+    },
+    {
+      "id": "park_et_al_2004",
+      "review_reference": 31,
+      "relationship": "综述直接引文",
+      "title": "Control of a mobile robot with passive multiple trailers",
+      "authors": [
+        "Myoungkuk Park",
+        "Woojin Chung",
+        "Munsang Kim",
+        "Jae-Bok Song"
+      ],
+      "publication": "Proceedings of the 2004 IEEE International Conference on Robotics and Automation",
+      "year": 2004,
+      "volume": 5,
+      "pages": "4369–4374",
+      "doi": "10.1109/ROBOT.2004.1302405",
+      "evidence_url": "https://pure.korea.ac.kr/en/publications/control-of-a-mobile-robot-with-passive-multiple-trailers/",
+      "verification": "作者所在高校的论文记录及摘要",
+      "object": "PSR-2公共服务机器人与无动力拖车",
+      "evidence_type": [
+        "倒车实物验证"
+      ],
+      "reported_experiment": {
+        "passive_trailer_count": 3,
+        "evaluated_body": "末节拖车"
+      },
+      "finding": "作者给末节拖车设置期望轨迹，并用三节被动拖车进行了倒车实物试验。",
+      "experimental_use": "在通用倒车试验中分别记录驱动车和末端被拖对象的位姿与误差，明确各自参考点。",
+      "applicability": "文献对象有三处被动拖挂，研究报告支持选择末端评价对象。单被拖对象的驻留时间和泊入容差仍属于任务设定。"
+    },
+    {
+      "id": "karkee_steward_2011",
+      "review_reference": null,
+      "related_paper": "karkee_steward_2010",
+      "relationship": "沿[25]作者与研究对象追溯到的独立原始研究",
+      "title": "Parameter estimation and validation of a tractor and single axle towed implement dynamic system model",
+      "authors": [
+        "Manoj Karkee",
+        "Brian L. Steward"
+      ],
+      "publication": "Computers and Electronics in Agriculture",
+      "year": 2011,
+      "volume": 77,
+      "issue": 2,
+      "pages": "135–146",
+      "doi": "10.1016/j.compag.2011.04.005",
+      "evidence_url": "https://www.sciencedirect.com/science/article/abs/pii/S0168169911000883",
+      "verification": "出版社原文摘要与方法概述",
+      "object": "农业拖拉机与单轴粮车，田间土壤",
+      "evidence_type": [
+        "田间实测轨迹",
+        "基于实测数据的轮胎参数辨识"
+      ],
+      "reported_experiment": {
+        "fields_count": 2,
+        "replicates_per_steering_input": 3,
+        "steering_input_types": [
+          "step",
+          "random",
+          "chirp"
+        ],
+        "trajectory_rmse_range_m": [
+          0.05,
+          0.83
+        ],
+        "rmse_reference": "论文用所估计参数得到的拖拉机及农具质心轨迹误差，综合所报告的试验结果。"
+      },
+      "finding": "作者先用稳态数据估计侧偏刚度，再用动态轨迹估计轮胎松弛长度，并将模型时域和频域响应与实验对照。",
+      "experimental_use": "将稳态辨识与瞬态验证分开，列明试验表面、输入、重复次数和误差度量的参考点。",
+      "applicability": "所列误差属于田间粮车试验。湿面附着极限、换向制动参数和泊位阈值仍须使用对应对象的数据。"
+    }
+  ]
+}

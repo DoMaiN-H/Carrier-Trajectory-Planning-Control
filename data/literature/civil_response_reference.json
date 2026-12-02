@@ -1,0 +1,301 @@
+{
+  "title": "民用圆盘形海洋观测浮标的水池试验运动响应幅值",
+  "source": {
+    "authors": [
+      "Zhonghua Tan",
+      "Hanbao Chen",
+      "Songgui Chen",
+      "Ning Guan",
+      "Yingni Luan",
+      "Wenjun Shen",
+      "Jiming Zhang"
+    ],
+    "publication_year": 2026,
+    "article_title": "Experimental Study on Hydrodynamic Characteristics of a Disk-Shaped Buoy Using a Large-Scale Wave Flume",
+    "journal": "Journal of Marine Science and Engineering",
+    "doi": "10.3390/jmse14141257",
+    "url": "https://www.mdpi.com/2077-1312/14/14/1257",
+    "locator": "第2.2.5、2.2.6节，表5、8、9。数据逐行取自表8。",
+    "license": "CC BY 4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "transformation": "原表逐行转录为数值和分组字段，保留印刷单位与小数值。"
+  },
+  "experiment": {
+    "object": "圆盘形海洋观测浮标",
+    "model_to_prototype_length_ratio": 0.1,
+    "reported_scale": "原型尺度，按 Froude 相似从 1:10 水池模型试验换算。",
+    "excitation": "稳态规则入射波，每组重复3次，采用运动幅值平均值。",
+    "configurations": [
+      "无锚链",
+      "单点锚链系泊"
+    ],
+    "applied_wave_quantity": "RAO 分母为入射波振幅。wave_height_m 列保留原表波高 H，规则波振幅为 H/2。",
+    "frame": "平衡位置的浮标底面中心为原点，X 正向向艏、Y 正向向左舷、Z 正向向上。",
+    "heading_convention": "传播方向相对 +X 轴逆时针为正。表5写明方向范围，表8没有逐行标出入射方向。",
+    "heading_range_reported_deg": [
+      0,
+      180
+    ],
+    "heading_per_row_deg": null,
+    "heave_amplitude_unit": "m/m",
+    "roll_amplitude_unit": "deg/m",
+    "rao_phase_deg": null,
+    "phase_convention": null
+  },
+  "records": [
+    {
+      "wave_period_s": 2.5,
+      "facility": "Basin",
+      "wave_height_m": 0.262,
+      "wave_steepness_as_printed": "1/37",
+      "unmoored": {
+        "heave_m_per_m": 0.25,
+        "roll_deg_per_m": 13.98
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.27,
+        "roll_deg_per_m": 15.34
+      }
+    },
+    {
+      "wave_period_s": 2.75,
+      "facility": "Basin",
+      "wave_height_m": 0.298,
+      "wave_steepness_as_printed": "1/40",
+      "unmoored": {
+        "heave_m_per_m": 0.36,
+        "roll_deg_per_m": 21.08
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.36,
+        "roll_deg_per_m": 24.04
+      }
+    },
+    {
+      "wave_period_s": 3,
+      "facility": "Basin",
+      "wave_height_m": 0.342,
+      "wave_steepness_as_printed": "1/41",
+      "unmoored": {
+        "heave_m_per_m": 0.55,
+        "roll_deg_per_m": 25.98
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.55,
+        "roll_deg_per_m": 26.6
+      }
+    },
+    {
+      "wave_period_s": 3.25,
+      "facility": "Basin",
+      "wave_height_m": 0.4,
+      "wave_steepness_as_printed": "1/41",
+      "unmoored": {
+        "heave_m_per_m": 0.65,
+        "roll_deg_per_m": 21.24
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.67,
+        "roll_deg_per_m": 23.86
+      }
+    },
+    {
+      "wave_period_s": 3.5,
+      "facility": "Basin",
+      "wave_height_m": 0.488,
+      "wave_steepness_as_printed": "1/39",
+      "unmoored": {
+        "heave_m_per_m": 0.76,
+        "roll_deg_per_m": 19.17
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.75,
+        "roll_deg_per_m": 20.35
+      }
+    },
+    {
+      "wave_period_s": 4,
+      "facility": "Basin",
+      "wave_height_m": 0.61,
+      "wave_steepness_as_printed": "1/41",
+      "unmoored": {
+        "heave_m_per_m": 0.72,
+        "roll_deg_per_m": 14.5
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.75,
+        "roll_deg_per_m": 15.72
+      }
+    },
+    {
+      "wave_period_s": 4.5,
+      "facility": "Basin",
+      "wave_height_m": 0.786,
+      "wave_steepness_as_printed": "1/40",
+      "unmoored": {
+        "heave_m_per_m": 0.82,
+        "roll_deg_per_m": 11.18
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.84,
+        "roll_deg_per_m": 12.84
+      }
+    },
+    {
+      "wave_period_s": 5.2,
+      "facility": "Basin",
+      "wave_height_m": 1.014,
+      "wave_steepness_as_printed": "1/42",
+      "unmoored": {
+        "heave_m_per_m": 0.93,
+        "roll_deg_per_m": 9.17
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 1,
+        "roll_deg_per_m": 9.71
+      }
+    },
+    {
+      "wave_period_s": 5.9,
+      "facility": "Flume",
+      "wave_height_m": 1.47,
+      "wave_steepness_as_printed": "1/37",
+      "unmoored": {
+        "heave_m_per_m": 0.98,
+        "roll_deg_per_m": 6.08
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.96,
+        "roll_deg_per_m": 6.65
+      }
+    },
+    {
+      "wave_period_s": 6.6,
+      "facility": "Flume",
+      "wave_height_m": 1.924,
+      "wave_steepness_as_printed": "1/35",
+      "unmoored": {
+        "heave_m_per_m": 1,
+        "roll_deg_per_m": 5.5
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.96,
+        "roll_deg_per_m": 5.11
+      }
+    },
+    {
+      "wave_period_s": 7.4,
+      "facility": "Flume",
+      "wave_height_m": 1.894,
+      "wave_steepness_as_printed": "1/45",
+      "unmoored": {
+        "heave_m_per_m": 1.02,
+        "roll_deg_per_m": 4.44
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 1,
+        "roll_deg_per_m": 4.21
+      }
+    },
+    {
+      "wave_period_s": 8.2,
+      "facility": "Flume",
+      "wave_height_m": 2.382,
+      "wave_steepness_as_printed": "1/44",
+      "unmoored": {
+        "heave_m_per_m": 1.02,
+        "roll_deg_per_m": 3.65
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.97,
+        "roll_deg_per_m": 3.45
+      }
+    },
+    {
+      "wave_period_s": 9,
+      "facility": "Flume",
+      "wave_height_m": 3.094,
+      "wave_steepness_as_printed": "1/41",
+      "unmoored": {
+        "heave_m_per_m": 1.01,
+        "roll_deg_per_m": 2.96
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.98,
+        "roll_deg_per_m": 2.83
+      }
+    },
+    {
+      "wave_period_s": 10,
+      "facility": "Flume",
+      "wave_height_m": 3.59,
+      "wave_steepness_as_printed": "1/43",
+      "unmoored": {
+        "heave_m_per_m": 1.01,
+        "roll_deg_per_m": 2.36
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.95,
+        "roll_deg_per_m": 2.35
+      }
+    },
+    {
+      "wave_period_s": 11,
+      "facility": "Flume",
+      "wave_height_m": 4.002,
+      "wave_steepness_as_printed": "1/47",
+      "unmoored": {
+        "heave_m_per_m": 1.04,
+        "roll_deg_per_m": 2.06
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.97,
+        "roll_deg_per_m": 2.06
+      }
+    },
+    {
+      "wave_period_s": 12,
+      "facility": "Flume",
+      "wave_height_m": 4.596,
+      "wave_steepness_as_printed": "1/49",
+      "unmoored": {
+        "heave_m_per_m": 0.96,
+        "roll_deg_per_m": 1.74
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.92,
+        "roll_deg_per_m": 1.81
+      }
+    },
+    {
+      "wave_period_s": 13.5,
+      "facility": "Flume",
+      "wave_height_m": 5.72,
+      "wave_steepness_as_printed": "1/50",
+      "unmoored": {
+        "heave_m_per_m": 1.03,
+        "roll_deg_per_m": 1.27
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.96,
+        "roll_deg_per_m": 1.36
+      }
+    },
+    {
+      "wave_period_s": 15,
+      "facility": "Flume",
+      "wave_height_m": 7.784,
+      "wave_steepness_as_printed": "1/45",
+      "unmoored": {
+        "heave_m_per_m": 1.01,
+        "roll_deg_per_m": 1.1
+      },
+      "single_point_chain": {
+        "heave_m_per_m": 0.89,
+        "roll_deg_per_m": 1.42
+      }
+    }
+  ],
+  "interpretation": "表内为规则波入射振幅至浮标运动振幅之比，可用于该浮标的幅值计算测试。重建同步运动时序还需要相位。",
+  "source_discrepancy": "有锚链的升沉峰值在表9列为5.90 s处1.00 m/m，表8同周期为0.96 m/m。表8在5.2 s与7.4 s列出1.00 m/m。records保留表8原数值。"
+}

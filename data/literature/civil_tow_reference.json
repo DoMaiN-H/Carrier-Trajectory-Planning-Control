@@ -1,0 +1,62 @@
+{
+  "title": "独立民航机场无杆牵引算例",
+  "source_id": "buelta_civil",
+  "scope": "Buelta 等的机场推出算例，机型 Airbus A320-200 WV000。参数属于该论文所用的车辆、飞机和地面条件。",
+  "tractor": {
+    "locator": "第2节与第5节表1",
+    "steering": "front_wheel_steering",
+    "front_axle_length_m": 2.26,
+    "rear_axle_length_m": 3,
+    "cg_to_front_axle_m": 2.89,
+    "cg_to_rear_axle_m": 2.26,
+    "wheelbase_m": 5.15,
+    "rear_axle_midpoint_to_hitch_distance_m": 0.5,
+    "mass_kg": 12000,
+    "yaw_inertia_about_cg_kg_m2": 50148.65
+  },
+  "aircraft": {
+    "locator": "第5节表2",
+    "main_landing_gear_leg_spacing_m": 7.59,
+    "cg_to_nose_gear_m": 10.73,
+    "cg_to_main_gear_m": 1.91,
+    "wheelbase_m": 12.64
+  },
+  "rolling_resistance": {
+    "locator": "第5节式(9)及表2附近正文",
+    "coefficient_tractor": 0.01,
+    "coefficient_aircraft_main_wheels": 0.02,
+    "coefficient_unit": "1",
+    "definition": "滚动阻力等于滚动阻力系数乘以所承受的法向载荷。湿表面峰值附着系数须另行取得。",
+    "tractor_front_axle_mass_equivalent_kg": 5260,
+    "tractor_rear_axle_mass_equivalent_before_pickup_kg": 6740,
+    "nose_gear_transferred_mass_equivalent_kg": 4000.68,
+    "gravity_used_m_per_s2": 9.81
+  },
+  "mass_and_rolling_resistance_uncertainty": {
+    "locator": "第5节式(9)附近正文",
+    "aircraft_mass": {
+      "family": "weibull",
+      "scale_kg": 69150,
+      "shape": 12.81,
+      "provenance": "论文基于单一美国运营人样本来源拟合质量分布。",
+      "underlying_flight_count": 10066
+    },
+    "rolling_resistance_per_main_gear_leg": {
+      "family": "weibull",
+      "scale_N": 6784,
+      "shape": 12.81
+    },
+    "dependence": {
+      "structure": "C-vine",
+      "mass_vs_each_main_gear_leg_copula": "Gaussian",
+      "assumed_correlation": 0.9,
+      "correlations_tested": [
+        0.85,
+        0.9,
+        0.95,
+        0.99
+      ],
+      "left_and_right_conditionally_independent_given_mass": true
+    }
+  }
+}

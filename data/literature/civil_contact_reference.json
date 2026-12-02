@@ -1,0 +1,140 @@
+{
+  "title": "民用接触试验实测对照",
+  "scope": "两个独立试验分别观察湿混凝土上胎面试块的低速滑动，以及混凝土地面上锁轮乘用车受侧向牵拉时的有效摩擦。",
+  "sources": {
+    "wan2025": {
+      "title": "Experimental and Simulation Analysis on Wet Slip Performance Between Tread Rubber and Road Surface",
+      "authors": [
+        "Yang Wan",
+        "Benlong Su",
+        "Guochang Lin",
+        "Youshan Wang",
+        "Gege Huang",
+        "Jian Wu"
+      ],
+      "year": 2025,
+      "doi": "10.3390/jcs9080394",
+      "url": "https://www.mdpi.com/2504-477X/9/8/394",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "locator": "第2.2–2.3节、表3、表4和第3.4节。",
+      "processing": "将表4的三级因素编码按表3还原为有单位的值。"
+    },
+    "smith2017": {
+      "title": "Vehicle Stability Testing for Flood Flows",
+      "authors": [
+        "G P Smith",
+        "B D Modra",
+        "T A Tucker",
+        "R J Cox"
+      ],
+      "report_id": "WRL Technical Report 2017/07",
+      "year": 2017,
+      "url": "https://www.unsw.edu.au/content/dam/pdfs/engineering/civil-environmental/water-research-laboratory/publications/WRL-TR2017-07-Vehicle-Stability-Testing-for-Flood-Flows.pdf",
+      "locator": "第5.3节，表5-2；第4.2.1节解释有效附着与制动测量的差别。",
+      "processing": "记录受试车辆的湿、干侧向牵拉结果及原表中以 kg 标示的测力计读数。"
+    }
+  },
+  "wet_sliding_rubber_block": {
+    "source_id": "wan2025",
+    "evidence": "实验台测量",
+    "contact_pair": "硫化胎面橡胶试块与混凝土试板",
+    "relative_motion": "试块固定，水平滑台带动覆水混凝土平移，传感器测量法向和切向力。",
+    "speed_definition": "滑台与试块之间的相对滑动速度",
+    "friction_definition": "切向力与法向载荷之比，无量纲。",
+    "surface_wet": true,
+    "formulation_for_table4": null,
+    "formulation_note": "原文研究 A、B、C 三种配方。表4未逐行标注配方。",
+    "rows": [
+      {
+        "source_run": 1,
+        "normal_load_N": 265,
+        "sliding_speed_mm_per_min": 20,
+        "water_film_mm": 2,
+        "measured_sliding_mu": 0.38
+      },
+      {
+        "source_run": 2,
+        "normal_load_N": 265,
+        "sliding_speed_mm_per_min": 100,
+        "water_film_mm": 8,
+        "measured_sliding_mu": 0.409
+      },
+      {
+        "source_run": 3,
+        "normal_load_N": 265,
+        "sliding_speed_mm_per_min": 400,
+        "water_film_mm": 5,
+        "measured_sliding_mu": 0.389
+      },
+      {
+        "source_run": 4,
+        "normal_load_N": 345,
+        "sliding_speed_mm_per_min": 20,
+        "water_film_mm": 8,
+        "measured_sliding_mu": 0.491
+      },
+      {
+        "source_run": 5,
+        "normal_load_N": 345,
+        "sliding_speed_mm_per_min": 100,
+        "water_film_mm": 5,
+        "measured_sliding_mu": 0.486
+      },
+      {
+        "source_run": 6,
+        "normal_load_N": 345,
+        "sliding_speed_mm_per_min": 400,
+        "water_film_mm": 2,
+        "measured_sliding_mu": 0.441
+      },
+      {
+        "source_run": 7,
+        "normal_load_N": 415,
+        "sliding_speed_mm_per_min": 20,
+        "water_film_mm": 5,
+        "measured_sliding_mu": 0.548
+      },
+      {
+        "source_run": 8,
+        "normal_load_N": 415,
+        "sliding_speed_mm_per_min": 100,
+        "water_film_mm": 2,
+        "measured_sliding_mu": 0.489
+      },
+      {
+        "source_run": 9,
+        "normal_load_N": 415,
+        "sliding_speed_mm_per_min": 400,
+        "water_film_mm": 8,
+        "measured_sliding_mu": 0.517
+      }
+    ],
+    "interpretation": "图10的单因素试验与表4的正交试验条件不同。按表4复算的各载荷级平均值随载荷上升，正文对图10描述为随载荷下降。保留原表数值，两组证据只在各自试验条件内解读。"
+  },
+  "locked_wheel_side_pull": {
+    "source_id": "smith2017",
+    "evidence": "整车实验室测力",
+    "vehicle": "Nissan Patrol 4WD",
+    "floor": "实验室混凝土地面",
+    "relative_motion": "驻车制动启用，变速器处于驻车挡；绞车在后轴沿垂直于行驶方向施加牵拉。",
+    "normal_load_measurement": "作者用测力计将后轮刚好提离地面估计承载，指出可能高估该值，致使有效摩擦系数偏低。",
+    "reading_unit": "原表以 kg 标示两种测力计读数。取两读数的比值，重力换算相消。",
+    "rows": [
+      {
+        "surface": "wet",
+        "rear_load_reading_kg_as_reported": 1290,
+        "side_pull_reading_kg_as_reported": 964,
+        "measured_effective_mu": 0.75
+      },
+      {
+        "surface": "dry",
+        "rear_load_reading_kg_as_reported": 1290,
+        "side_pull_reading_kg_as_reported": 1011,
+        "measured_effective_mu": 0.78
+      }
+    ],
+    "interpretation": "系数包含轮胎形变；原文另取0.30作洪水风险计算的保守假设。",
+    "timed_hold_drift_record": null
+  },
+  "coverage": "这两项试验可检验滑动摩擦及锁轮横向牵拉模型在原试验对象上的量级。联合纵横向滚动滑移曲线、轮胎侧偏刚度和随时间变化的停车漂移仍需与对象匹配的数据。"
+}

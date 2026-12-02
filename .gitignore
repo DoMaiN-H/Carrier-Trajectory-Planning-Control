@@ -1,0 +1,23 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Large generated simulation artifacts & traces
+results/
+
+# Third-party reference PDFs (not redistributed)
+reference/
+
+# Local orchestration tasks & scratch files
+codex-tasks/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db

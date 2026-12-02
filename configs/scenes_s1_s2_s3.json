@@ -1,0 +1,254 @@
+{
+  "title": "场景几何边界、起终点位姿与事件触发重规划检查点定义（S1 / S2 / S3）",
+  "version": "3.0",
+  "primary_real_deck_scenes": ["M1_T03_P07", "M2_P07_T04", "M3_P05_S03", "M4_P15_P13"],
+  "benchmark_scenes": ["S1", "S2"],
+  "units": "m_and_deg",
+  "b_ME_A_m": [1.045, 0.0],
+  "replanning_protocol": {
+    "max_wait_at_switch_s": 6.0,
+    "compact_turnaround_before_reverse": true,
+    "checkpoints": [
+      {
+        "id": "ckpt1_departure",
+        "trigger": "task_start_t0",
+        "role": "全图条件分位数选路、起步时机与通道拓扑冻结"
+      },
+      {
+        "id": "ckpt2_turn_gate",
+        "trigger": "distance_to_turn_zone_gate",
+        "turn_gate_x_m": 94.0,
+        "role": "距中央障碍西端调头口 16 m 处依据最新因果窗修正进弯速度曲线"
+      },
+      {
+        "id": "ckpt3_zero_speed_gear_switch",
+        "trigger": "forward_stop_v_zero_before_reverse",
+        "evaluation_window_s": "H_d",
+        "role": "在槽口西侧紧凑停车换向，借零速停顿在关键机动窗 [t_rev, t_rev + H_d] 内决策 0-6 s 避峰等待并重规划倒车入槽段"
+      }
+    ]
+  },
+  "scenes": {
+    "S1": {
+      "name": "对称中轴双通道浪向反转选路与换向倒车入槽（主测问题 1 与 3）",
+      "deck_outer_boundary_m": [[0.0, 0.0], [220.0, 0.0], [220.0, 80.0], [0.0, 80.0]],
+      "solid_obstacles_m": [
+        {
+          "id": "central_island_and_parked_block",
+          "polygon": [[78.0, 32.0], [134.0, 32.0], [134.0, 48.0], [78.0, 48.0]]
+        },
+        {
+          "id": "bay_south_curb",
+          "polygon": [[58.0, 32.0], [78.0, 32.0], [78.0, 33.6], [58.0, 33.6]]
+        },
+        {
+          "id": "bay_north_curb",
+          "polygon": [[58.0, 46.4], [78.0, 46.4], [78.0, 48.0], [58.0, 48.0]]
+        }
+      ],
+      "use_two_layer_deck_boundary": false,
+      "oscillation_reference_O_m": [164.0, 40.0, -20.0],
+      "wave_heading_pair_deg": [45.0, -45.0],
+      "corridors": {
+        "port_corridor": {
+          "y_range_m": [48.0, 80.0],
+          "offset_y_from_O_m": 20.0,
+          "nominal_forward_arc_m": 162.9,
+          "nominal_total_arc_m": 212.1,
+          "role": "几何较短基准通道；在左舷首斜浪 (chi=+45°) 下处于角加速度同相叠加高减载区，在右舷首斜浪 (chi=-45°) 下翻转为相消低险区"
+        },
+        "starboard_corridor": {
+          "y_range_m": [0.0, 32.0],
+          "offset_y_from_O_m": -20.0,
+          "nominal_forward_arc_m": 171.1,
+          "nominal_total_arc_m": 220.2,
+          "role": "正向弧长长 8.2 m (+5.0%)；随浪向符号与左舷通道互换高低附着风险"
+        }
+      },
+      "start": {
+        "p_E_m": [172.0, 48.0],
+        "psi_A_deg": 180.0,
+        "p_M_m": [173.045, 48.0],
+        "beta_deg": 0.0,
+        "v_m_s": 0.0
+      },
+      "goal": {
+        "bay_polygon_m": [[58.0, 33.6], [78.0, 33.6], [78.0, 46.4], [58.0, 46.4]],
+        "p_E_m": [66.0, 40.0],
+        "psi_A_deg": 180.0,
+        "p_M_m": [67.045, 40.0],
+        "beta_deg": 0.0,
+        "approach_mode": "reverse_into_bay"
+      }
+    },
+    "S2": {
+      "name": "单通道定线调速与等待权衡（主测问题 2 与 3）",
+      "deck_outer_boundary_m": [[0.0, 0.0], [220.0, 0.0], [220.0, 80.0], [0.0, 80.0]],
+      "solid_obstacles_m": [
+        {
+          "id": "closed_starboard_corridor_east",
+          "polygon": [[78.0, 0.0], [134.0, 0.0], [134.0, 48.0], [78.0, 48.0]]
+        },
+        {
+          "id": "bay_south_closed_apron",
+          "polygon": [[58.0, 0.0], [78.0, 0.0], [78.0, 33.6], [58.0, 33.6]]
+        },
+        {
+          "id": "bay_north_curb",
+          "polygon": [[58.0, 46.4], [78.0, 46.4], [78.0, 48.0], [58.0, 48.0]]
+        }
+      ],
+      "use_two_layer_deck_boundary": false,
+      "oscillation_reference_O_m": [164.0, 40.0, -20.0],
+      "wave_heading_deg": 45.0,
+      "start": {
+        "p_E_m": [172.0, 48.0],
+        "psi_A_deg": 180.0,
+        "p_M_m": [173.045, 48.0],
+        "beta_deg": 0.0,
+        "v_m_s": 0.0
+      },
+      "goal": {
+        "bay_polygon_m": [[58.0, 33.6], [78.0, 33.6], [78.0, 46.4], [58.0, 46.4]],
+        "p_E_m": [66.0, 40.0],
+        "psi_A_deg": 180.0,
+        "p_M_m": [67.045, 40.0],
+        "beta_deg": 0.0,
+        "approach_mode": "reverse_into_bay"
+      }
+    },
+    "S3": {
+      "name": "CVN-78 全甲板真实站位跨区调运展示案例（T03 -> P07）",
+      "environment_path": "data/Carrier_Environment.json",
+      "stations_path": "data/甲板功能站位位姿参数.json",
+      "use_two_layer_deck_boundary": true,
+      "oscillation_reference_O_m": [166.4, 39.0, -20.0],
+      "start_station_id": "T03",
+      "start": {
+        "p_E_m": [201.5, 25.0],
+        "psi_A_deg": 0.0,
+        "p_M_m": [200.455, 25.0],
+        "beta_deg": 0.0,
+        "v_m_s": 0.0
+      },
+      "goal_station_id": "P07",
+      "goal": {
+        "p_E_m": [55.0, 64.0],
+        "psi_A_deg": -90.0,
+        "p_M_m": [55.0, 65.045],
+        "beta_deg": 0.0,
+        "approach_mode": "reverse_into_bay"
+      },
+      "occupied_static_aircraft_stations": ["P01", "P02", "P04", "P06", "P08", "P09", "P10", "P12", "P14", "P16", "S02", "S05"],
+      "excluded_self_stations": ["T03", "P07"]
+    },
+    "M1_T03_P07": {
+      "name": "跨甲板双通道归位",
+      "environment_path": "data/Carrier_Environment.json",
+      "stations_path": "data/甲板功能站位位姿参数.json",
+      "use_two_layer_deck_boundary": true,
+      "oscillation_reference_O_m": [166.4, 39.0, -20.0],
+      "start_station_id": "T03",
+      "start": {
+        "p_E_m": [201.5, 25.0],
+        "psi_A_deg": 0.0,
+        "p_M_m": [200.455, 25.0],
+        "beta_deg": 0.0,
+        "v_m_s": 0.0
+      },
+      "goal_station_id": "P07",
+      "goal": {
+        "p_E_m": [55.0, 64.0],
+        "psi_A_deg": -90.0,
+        "p_M_m": [55.0, 65.045],
+        "beta_deg": 0.0,
+        "approach_mode": "reverse_into_bay"
+      },
+      "x_gate_m": 120.0,
+      "wave_heading_pair_deg": [45.0, -45.0],
+      "occupied_static_aircraft_stations": ["P01", "P02", "P04", "P06", "P08", "P09", "P10", "P12", "P14", "P16", "S02", "S05"],
+      "excluded_self_stations": ["T03", "P07"]
+    },
+    "M2_P07_T04": {
+      "name": "紧急出动布列",
+      "environment_path": "data/Carrier_Environment.json",
+      "stations_path": "data/甲板功能站位位姿参数.json",
+      "use_two_layer_deck_boundary": true,
+      "oscillation_reference_O_m": [166.4, 39.0, -20.0],
+      "start_station_id": "P07",
+      "start": {
+        "p_E_m": [55.0, 64.0],
+        "psi_A_deg": -90.0,
+        "p_M_m": [55.0, 65.045],
+        "beta_deg": 0.0,
+        "v_m_s": 0.0
+      },
+      "goal_station_id": "T04",
+      "goal": {
+        "p_E_m": [201.5, 45.0],
+        "psi_A_deg": 0.0,
+        "p_M_m": [200.455, 45.0],
+        "beta_deg": 0.0,
+        "approach_mode": "reverse_into_bay"
+      },
+      "x_gate_m": 150.0,
+      "wave_heading_deg": 45.0,
+      "occupied_static_aircraft_stations": ["P01", "P02", "P04", "P06", "P08", "P09", "P10", "P12", "P14", "P16", "S02", "S05"],
+      "excluded_self_stations": ["P07", "T04"]
+    },
+    "M3_P05_S03": {
+      "name": "进保障位转运",
+      "environment_path": "data/Carrier_Environment.json",
+      "stations_path": "data/甲板功能站位位姿参数.json",
+      "use_two_layer_deck_boundary": true,
+      "oscillation_reference_O_m": [166.4, 39.0, -20.0],
+      "start_station_id": "P05",
+      "start": {
+        "p_E_m": [8.41, 46.72],
+        "psi_A_deg": 5.05,
+        "p_M_m": [7.369056417208, 46.628013819276],
+        "beta_deg": 0.0,
+        "v_m_s": 0.0
+      },
+      "goal_station_id": "S03",
+      "goal": {
+        "p_E_m": [121.0, 10.0],
+        "psi_A_deg": 90.0,
+        "p_M_m": [121.0, 8.955],
+        "beta_deg": 0.0,
+        "approach_mode": "reverse_into_bay"
+      },
+      "x_gate_m": 80.0,
+      "wave_heading_deg": 45.0,
+      "occupied_static_aircraft_stations": ["P01", "P02", "P04", "P06", "P08", "P09", "P10", "P12", "P14", "P16", "S02", "S05"],
+      "excluded_self_stations": ["P05", "S03"]
+    },
+    "M4_P15_P13": {
+      "name": "停机位斜向调位",
+      "environment_path": "data/Carrier_Environment.json",
+      "stations_path": "data/甲板功能站位位姿参数.json",
+      "use_two_layer_deck_boundary": true,
+      "oscillation_reference_O_m": [166.4, 39.0, -20.0],
+      "start_station_id": "P15",
+      "start": {
+        "p_E_m": [211.0, 8.0],
+        "psi_A_deg": 90.0,
+        "p_M_m": [211.0, 6.955],
+        "beta_deg": 0.0,
+        "v_m_s": 0.0
+      },
+      "goal_station_id": "P13",
+      "goal": {
+        "p_E_m": [178.0, 42.75],
+        "psi_A_deg": -45.0,
+        "p_M_m": [177.26107341366, 43.48892658634],
+        "beta_deg": 0.0,
+        "approach_mode": "reverse_into_bay"
+      },
+      "x_gate_m": 190.0,
+      "wave_heading_deg": 45.0,
+      "occupied_static_aircraft_stations": ["P01", "P02", "P04", "P06", "P08", "P09", "P10", "P12", "P14", "P16", "S02", "S05"],
+      "excluded_self_stations": ["P15", "P13"]
+    }
+  }
+}

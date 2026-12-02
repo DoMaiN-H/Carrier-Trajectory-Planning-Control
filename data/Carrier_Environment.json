@@ -1,0 +1,1357 @@
+{
+  "metadata": {
+    "name": "Ford-class Carrier Deck Environment (CVN-78)",
+    "version": "3.0",
+    "unit": "m",
+    "source": "ford_class_deck_boundary_edited_v3.json",
+    "notes": "停机位已按舰岛尾部顺时针重新编号 P01-P16；机头朝向按甲板内部方向规则赋值。"
+  },
+  "coordinate_system": {
+    "origin": "飞行甲板最后端 × 右舷最外点",
+    "x_direction": "指向舰艏 (bow)",
+    "y_direction": "指向左舷 (port)",
+    "unit": "m",
+    "heading_convention": "heading_deg: 0=舰艏(+X), 90=左舷(+Y), 180/-180=舰艉, -90=右舷(-Y); heading_rad 为弧度制"
+  },
+  "outer_boundary": [
+    [
+      0,
+      51
+    ],
+    [
+      3.42,
+      12.29
+    ],
+    [
+      16,
+      13
+    ],
+    [
+      16,
+      0
+    ],
+    [
+      230,
+      0
+    ],
+    [
+      259,
+      14
+    ],
+    [
+      332.8,
+      23
+    ],
+    [
+      332.8,
+      48
+    ],
+    [
+      259,
+      55
+    ],
+    [
+      225,
+      78
+    ],
+    [
+      195,
+      78
+    ],
+    [
+      177,
+      72
+    ],
+    [
+      107,
+      72
+    ],
+    [
+      102,
+      75
+    ],
+    [
+      82,
+      75
+    ],
+    [
+      77,
+      72
+    ],
+    [
+      33,
+      72
+    ],
+    [
+      25,
+      53
+    ],
+    [
+      0,
+      51
+    ]
+  ],
+  "island": {
+    "polygon": [
+      [
+        90,
+        12
+      ],
+      [
+        90,
+        0
+      ],
+      [
+        50,
+        0
+      ],
+      [
+        50,
+        20
+      ],
+      [
+        80,
+        20
+      ]
+    ],
+    "center": [
+      72.0,
+      10.4
+    ],
+    "description": "舰岛轮廓，位于右舷中部"
+  },
+  "parking_regions": [
+    {
+      "id": "P01",
+      "type": "parking",
+      "polygon": [
+        [
+          48,
+          -2
+        ],
+        [
+          48,
+          18
+        ],
+        [
+          38,
+          18
+        ],
+        [
+          38,
+          -2
+        ]
+      ],
+      "center": [
+        43.0,
+        8.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 38,
+        "xmax": 48,
+        "ymin": -2,
+        "ymax": 18
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "停机位 P01（原编号 P08），中心 (43.0,8.0)，尺寸约 20m×10m",
+      "source_id_v3": "P08",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 90.0
+      }
+    },
+    {
+      "id": "P02",
+      "type": "parking",
+      "polygon": [
+        [
+          36,
+          -2
+        ],
+        [
+          36,
+          18
+        ],
+        [
+          26,
+          18
+        ],
+        [
+          26,
+          -2
+        ]
+      ],
+      "center": [
+        31.0,
+        8.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 26,
+        "xmax": 36,
+        "ymin": -2,
+        "ymax": 18
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "停机位 P02（原编号 P06），中心 (31.0,8.0)，尺寸约 20m×10m",
+      "source_id_v3": "P06",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 90.0
+      }
+    },
+    {
+      "id": "P03",
+      "type": "parking",
+      "polygon": [
+        [
+          1.0,
+          16.9559
+        ],
+        [
+          20.9224,
+          18.716
+        ],
+        [
+          20.0423,
+          28.6772
+        ],
+        [
+          0.1199,
+          26.9171
+        ]
+      ],
+      "center": [
+        10.521,
+        22.817
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 0.12,
+        "xmax": 20.92,
+        "ymin": 16.96,
+        "ymax": 28.68
+      },
+      "preferred_heading_deg": 5.05,
+      "heading_deg": 5.05,
+      "heading_rad": 0.088139,
+      "description": "停机位 P03（原编号 P01），中心 (10.521,22.817)，尺寸约 20m×10m",
+      "source_id_v3": "P01",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 5.05
+      }
+    },
+    {
+      "id": "P04",
+      "type": "parking",
+      "polygon": [
+        [
+          -0.0561,
+          28.9093
+        ],
+        [
+          19.8663,
+          30.6695
+        ],
+        [
+          18.9862,
+          40.6307
+        ],
+        [
+          -0.9362,
+          38.8705
+        ]
+      ],
+      "center": [
+        9.465,
+        34.77
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": -0.94,
+        "xmax": 19.87,
+        "ymin": 28.91,
+        "ymax": 40.63
+      },
+      "preferred_heading_deg": 5.05,
+      "heading_deg": 5.05,
+      "heading_rad": 0.088139,
+      "description": "停机位 P04（原编号 P02），中心 (9.465,34.77)，尺寸约 20m×10m",
+      "source_id_v3": "P02",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 5.05
+      }
+    },
+    {
+      "id": "P05",
+      "type": "parking",
+      "polygon": [
+        [
+          -1.1122,
+          40.8628
+        ],
+        [
+          18.8102,
+          42.6229
+        ],
+        [
+          17.9302,
+          52.5841
+        ],
+        [
+          -1.9922,
+          50.824
+        ]
+      ],
+      "center": [
+        8.409,
+        46.723
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": -1.99,
+        "xmax": 18.81,
+        "ymin": 40.86,
+        "ymax": 52.58
+      },
+      "preferred_heading_deg": 5.05,
+      "heading_deg": 5.05,
+      "heading_rad": 0.088139,
+      "description": "停机位 P05（原编号 P03），中心 (8.409,46.723)，尺寸约 20m×10m",
+      "source_id_v3": "P03",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 5.05
+      }
+    },
+    {
+      "id": "P06",
+      "type": "parking",
+      "polygon": [
+        [
+          38,
+          74
+        ],
+        [
+          38,
+          54
+        ],
+        [
+          48,
+          54
+        ],
+        [
+          48,
+          74
+        ]
+      ],
+      "center": [
+        43.0,
+        64.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 38,
+        "xmax": 48,
+        "ymin": 54,
+        "ymax": 74
+      },
+      "preferred_heading_deg": 270.0,
+      "heading_deg": 270.0,
+      "heading_rad": 4.712389,
+      "description": "停机位 P06（原编号 P05），中心 (43.0,64.0)，尺寸约 20m×10m",
+      "source_id_v3": "P05",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 270.0
+      }
+    },
+    {
+      "id": "P07",
+      "type": "parking",
+      "polygon": [
+        [
+          50,
+          74
+        ],
+        [
+          50,
+          54
+        ],
+        [
+          60,
+          54
+        ],
+        [
+          60,
+          74
+        ]
+      ],
+      "center": [
+        55.0,
+        64.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 50,
+        "xmax": 60,
+        "ymin": 54,
+        "ymax": 74
+      },
+      "preferred_heading_deg": 270.0,
+      "heading_deg": 270.0,
+      "heading_rad": 4.712389,
+      "description": "停机位 P07（原编号 P09），中心 (55.0,64.0)，尺寸约 20m×10m",
+      "source_id_v3": "P09",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 270.0
+      }
+    },
+    {
+      "id": "P08",
+      "type": "parking",
+      "polygon": [
+        [
+          62,
+          74
+        ],
+        [
+          62,
+          54
+        ],
+        [
+          72,
+          54
+        ],
+        [
+          72,
+          74
+        ]
+      ],
+      "center": [
+        67.0,
+        64.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 62,
+        "xmax": 72,
+        "ymin": 54,
+        "ymax": 74
+      },
+      "preferred_heading_deg": 270.0,
+      "heading_deg": 270.0,
+      "heading_rad": 4.712389,
+      "description": "停机位 P08（原编号 P10），中心 (67.0,64.0)，尺寸约 20m×10m",
+      "source_id_v3": "P10",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 270.0
+      }
+    },
+    {
+      "id": "P09",
+      "type": "parking",
+      "polygon": [
+        [
+          90.92839614628383,
+          57.76785709655323
+        ],
+        [
+          90.74269895516846,
+          77.76699499180293
+        ],
+        [
+          80.74313000754361,
+          77.67414639624522
+        ],
+        [
+          80.928827198659,
+          57.67500850099554
+        ]
+      ],
+      "center": [
+        85.836,
+        67.721
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 80.74,
+        "xmax": 90.93,
+        "ymin": 57.68,
+        "ymax": 77.77
+      },
+      "preferred_heading_deg": -90.0,
+      "heading_deg": -90.0,
+      "heading_rad": -1.570796,
+      "description": "停机位 P09（原编号 P04），中心 (85.836,67.721)，尺寸约 20m×10m",
+      "source_id_v3": "P04",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": -90.0
+      }
+    },
+    {
+      "id": "P10",
+      "type": "parking",
+      "polygon": [
+        [
+          125.3934,
+          43.2855
+        ],
+        [
+          139.5355,
+          29.1434
+        ],
+        [
+          146.6066,
+          36.2145
+        ],
+        [
+          132.4645,
+          50.3566
+        ]
+      ],
+      "center": [
+        136.0,
+        39.75
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 125.39,
+        "xmax": 146.61,
+        "ymin": 29.14,
+        "ymax": 50.36
+      },
+      "preferred_heading_deg": -45.0,
+      "heading_deg": -45.0,
+      "heading_rad": -0.785398,
+      "description": "停机位 P10（原编号 P11），中心 (136.0,39.75)，尺寸约 20m×10m",
+      "source_id_v3": "P11",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": -45.0
+      }
+    },
+    {
+      "id": "P11",
+      "type": "parking",
+      "polygon": [
+        [
+          139.3934,
+          44.2855
+        ],
+        [
+          153.5355,
+          30.1434
+        ],
+        [
+          160.6066,
+          37.2145
+        ],
+        [
+          146.4645,
+          51.3566
+        ]
+      ],
+      "center": [
+        150.0,
+        40.75
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 139.39,
+        "xmax": 160.61,
+        "ymin": 30.14,
+        "ymax": 51.36
+      },
+      "preferred_heading_deg": -45.0,
+      "heading_deg": -45.0,
+      "heading_rad": -0.785398,
+      "description": "停机位 P11（原编号 P12），中心 (150.0,40.75)，尺寸约 20m×10m",
+      "source_id_v3": "P12",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": -45.0
+      }
+    },
+    {
+      "id": "P12",
+      "type": "parking",
+      "polygon": [
+        [
+          153.3934,
+          45.2855
+        ],
+        [
+          167.5355,
+          31.1434
+        ],
+        [
+          174.6066,
+          38.2145
+        ],
+        [
+          160.4645,
+          52.3566
+        ]
+      ],
+      "center": [
+        164.0,
+        41.75
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 153.39,
+        "xmax": 174.61,
+        "ymin": 31.14,
+        "ymax": 52.36
+      },
+      "preferred_heading_deg": -45.0,
+      "heading_deg": -45.0,
+      "heading_rad": -0.785398,
+      "description": "停机位 P12（原编号 P13），中心 (164.0,41.75)，尺寸约 20m×10m",
+      "source_id_v3": "P13",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": -45.0
+      }
+    },
+    {
+      "id": "P13",
+      "type": "parking",
+      "polygon": [
+        [
+          167.3934,
+          46.2855
+        ],
+        [
+          181.5355,
+          32.1434
+        ],
+        [
+          188.6066,
+          39.2145
+        ],
+        [
+          174.4645,
+          53.3566
+        ]
+      ],
+      "center": [
+        178.0,
+        42.75
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 167.39,
+        "xmax": 188.61,
+        "ymin": 32.14,
+        "ymax": 53.36
+      },
+      "preferred_heading_deg": -45.0,
+      "heading_deg": -45.0,
+      "heading_rad": -0.785398,
+      "description": "停机位 P13（原编号 P14），中心 (178.0,42.75)，尺寸约 20m×10m",
+      "source_id_v3": "P14",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": -45.0
+      }
+    },
+    {
+      "id": "P14",
+      "type": "parking",
+      "polygon": [
+        [
+          218,
+          18
+        ],
+        [
+          218,
+          -2
+        ],
+        [
+          228,
+          -2
+        ],
+        [
+          228,
+          18
+        ]
+      ],
+      "center": [
+        223.0,
+        8.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 218,
+        "xmax": 228,
+        "ymin": -2,
+        "ymax": 18
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "停机位 P14（原编号 P16），中心 (223.0,8.0)，尺寸约 20m×10m",
+      "source_id_v3": "P16",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 90.0
+      }
+    },
+    {
+      "id": "P15",
+      "type": "parking",
+      "polygon": [
+        [
+          206,
+          18
+        ],
+        [
+          206,
+          -2
+        ],
+        [
+          216,
+          -2
+        ],
+        [
+          216,
+          18
+        ]
+      ],
+      "center": [
+        211.0,
+        8.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 206,
+        "xmax": 216,
+        "ymin": -2,
+        "ymax": 18
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "停机位 P15（原编号 P15），中心 (211.0,8.0)，尺寸约 20m×10m",
+      "source_id_v3": "P15",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 90.0
+      }
+    },
+    {
+      "id": "P16",
+      "type": "parking",
+      "polygon": [
+        [
+          188,
+          18
+        ],
+        [
+          188,
+          -2
+        ],
+        [
+          198,
+          -2
+        ],
+        [
+          198,
+          18
+        ]
+      ],
+      "center": [
+        193.0,
+        8.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 188,
+        "xmax": 198,
+        "ymin": -2,
+        "ymax": 18
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "停机位 P16（原编号 P07），中心 (193.0,8.0)，尺寸约 20m×10m",
+      "source_id_v3": "P07",
+      "aircraft": {
+        "source": "data/FA-18EF_folded_outline.json",
+        "configuration": "wings_folded",
+        "dimensions_m": {
+          "length": 18.31,
+          "folded_width": 9.32
+        },
+        "placement": "aircraft bbox center placed at region center; nose along heading_deg; starboard = heading_deg-90",
+        "assigned_type": "F/A-18E/F",
+        "heading_deg": 90.0
+      }
+    }
+  ],
+  "support_regions": [
+    {
+      "id": "S01",
+      "type": "support",
+      "polygon": [
+        [
+          92,
+          20
+        ],
+        [
+          92,
+          0
+        ],
+        [
+          102,
+          0
+        ],
+        [
+          102,
+          20
+        ]
+      ],
+      "center": [
+        97.0,
+        10.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 92,
+        "xmax": 102,
+        "ymin": 0,
+        "ymax": 20
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "保障位 S01，中心 (97.0,10.0)，位于右舷一字排开，机头朝左舷(+Y)"
+    },
+    {
+      "id": "S02",
+      "type": "support",
+      "polygon": [
+        [
+          104,
+          20
+        ],
+        [
+          104,
+          0
+        ],
+        [
+          114,
+          0
+        ],
+        [
+          114,
+          20
+        ]
+      ],
+      "center": [
+        109.0,
+        10.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 104,
+        "xmax": 114,
+        "ymin": 0,
+        "ymax": 20
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "保障位 S02，中心 (109.0,10.0)，位于右舷一字排开，机头朝左舷(+Y)"
+    },
+    {
+      "id": "S03",
+      "type": "support",
+      "polygon": [
+        [
+          116,
+          20
+        ],
+        [
+          116,
+          0
+        ],
+        [
+          126,
+          0
+        ],
+        [
+          126,
+          20
+        ]
+      ],
+      "center": [
+        121.0,
+        10.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 116,
+        "xmax": 126,
+        "ymin": 0,
+        "ymax": 20
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "保障位 S03，中心 (121.0,10.0)，位于右舷一字排开，机头朝左舷(+Y)"
+    },
+    {
+      "id": "S04",
+      "type": "support",
+      "polygon": [
+        [
+          128,
+          20
+        ],
+        [
+          128,
+          0
+        ],
+        [
+          138,
+          0
+        ],
+        [
+          138,
+          20
+        ]
+      ],
+      "center": [
+        133.0,
+        10.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 128,
+        "xmax": 138,
+        "ymin": 0,
+        "ymax": 20
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "保障位 S04，中心 (133.0,10.0)，位于右舷一字排开，机头朝左舷(+Y)"
+    },
+    {
+      "id": "S05",
+      "type": "support",
+      "polygon": [
+        [
+          140,
+          20
+        ],
+        [
+          140,
+          0
+        ],
+        [
+          150,
+          0
+        ],
+        [
+          150,
+          20
+        ]
+      ],
+      "center": [
+        145.0,
+        10.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 140,
+        "xmax": 150,
+        "ymin": 0,
+        "ymax": 20
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "保障位 S05，中心 (145.0,10.0)，位于右舷一字排开，机头朝左舷(+Y)"
+    },
+    {
+      "id": "S06",
+      "type": "support",
+      "polygon": [
+        [
+          152,
+          20
+        ],
+        [
+          152,
+          0
+        ],
+        [
+          162,
+          0
+        ],
+        [
+          162,
+          20
+        ]
+      ],
+      "center": [
+        157.0,
+        10.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 152,
+        "xmax": 162,
+        "ymin": 0,
+        "ymax": 20
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "保障位 S06，中心 (157.0,10.0)，位于右舷一字排开，机头朝左舷(+Y)"
+    },
+    {
+      "id": "S07",
+      "type": "support",
+      "polygon": [
+        [
+          164,
+          20
+        ],
+        [
+          164,
+          0
+        ],
+        [
+          174,
+          0
+        ],
+        [
+          174,
+          20
+        ]
+      ],
+      "center": [
+        169.0,
+        10.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 164,
+        "xmax": 174,
+        "ymin": 0,
+        "ymax": 20
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "保障位 S07，中心 (169.0,10.0)，位于右舷一字排开，机头朝左舷(+Y)"
+    },
+    {
+      "id": "S08",
+      "type": "support",
+      "polygon": [
+        [
+          176,
+          20
+        ],
+        [
+          176,
+          0
+        ],
+        [
+          186,
+          0
+        ],
+        [
+          186,
+          20
+        ]
+      ],
+      "center": [
+        181.0,
+        10.0
+      ],
+      "area_m2": 200.0,
+      "bbox": {
+        "xmin": 176,
+        "xmax": 186,
+        "ymin": 0,
+        "ymax": 20
+      },
+      "preferred_heading_deg": 90.0,
+      "heading_deg": 90.0,
+      "heading_rad": 1.570796,
+      "description": "保障位 S08，中心 (181.0,10.0)，位于右舷一字排开，机头朝左舷(+Y)"
+    }
+  ],
+  "takeoff_regions": [
+    {
+      "id": "T01",
+      "type": "takeoff",
+      "polygon": [
+        [
+          97,
+          72
+        ],
+        [
+          97,
+          62
+        ],
+        [
+          100,
+          62
+        ],
+        [
+          100,
+          72
+        ]
+      ],
+      "center": [
+        98.5,
+        67.0
+      ],
+      "area_m2": 30.0,
+      "bbox": {
+        "xmin": 97,
+        "xmax": 100,
+        "ymin": 62,
+        "ymax": 72
+      },
+      "preferred_heading_deg": 0.0,
+      "heading_deg": 0.0,
+      "heading_rad": 0.0,
+      "description": "起飞位 T01，中心 (98.5,67.0)，弹射方向朝舰艏(+X)"
+    },
+    {
+      "id": "T02",
+      "type": "takeoff",
+      "polygon": [
+        [
+          108,
+          60
+        ],
+        [
+          108,
+          50
+        ],
+        [
+          111,
+          50
+        ],
+        [
+          111,
+          60
+        ]
+      ],
+      "center": [
+        109.5,
+        55.0
+      ],
+      "area_m2": 30.0,
+      "bbox": {
+        "xmin": 108,
+        "xmax": 111,
+        "ymin": 50,
+        "ymax": 60
+      },
+      "preferred_heading_deg": 0.0,
+      "heading_deg": 0.0,
+      "heading_rad": 0.0,
+      "description": "起飞位 T02，中心 (109.5,55.0)，弹射方向朝舰艏(+X)"
+    },
+    {
+      "id": "T03",
+      "type": "takeoff",
+      "polygon": [
+        [
+          203,
+          20
+        ],
+        [
+          203,
+          30
+        ],
+        [
+          200,
+          30
+        ],
+        [
+          200,
+          20
+        ]
+      ],
+      "center": [
+        201.5,
+        25.0
+      ],
+      "area_m2": 30.0,
+      "bbox": {
+        "xmin": 200,
+        "xmax": 203,
+        "ymin": 20,
+        "ymax": 30
+      },
+      "preferred_heading_deg": 0.0,
+      "heading_deg": 0.0,
+      "heading_rad": 0.0,
+      "description": "起飞位 T03，中心 (201.5,25.0)，弹射方向朝舰艏(+X)"
+    },
+    {
+      "id": "T04",
+      "type": "takeoff",
+      "polygon": [
+        [
+          200,
+          50
+        ],
+        [
+          200,
+          40
+        ],
+        [
+          203,
+          40
+        ],
+        [
+          203,
+          50
+        ]
+      ],
+      "center": [
+        201.5,
+        45.0
+      ],
+      "area_m2": 30.0,
+      "bbox": {
+        "xmin": 200,
+        "xmax": 203,
+        "ymin": 40,
+        "ymax": 50
+      },
+      "preferred_heading_deg": 0.0,
+      "heading_deg": 0.0,
+      "heading_rad": 0.0,
+      "description": "起飞位 T04，中心 (201.5,45.0)，弹射方向朝舰艏(+X)"
+    }
+  ]
+}

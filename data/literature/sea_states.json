@@ -1,0 +1,49 @@
+{
+  "title": "文献海况算例",
+  "source_id": "cheng2022",
+  "locator": "PDF 第18页表1",
+  "evidence": "文献仿真用代表海况",
+  "period_definition": "原文表头为平均周期，未进一步注明谱矩定义。",
+  "cases": [
+    {
+      "source_level": 3,
+      "significant_wave_height_m": 1,
+      "average_wave_period_s": 3.6,
+      "average_wavelength_m": 15.8,
+      "wind_speed_range_kn": [
+        11,
+        16
+      ]
+    },
+    {
+      "source_level": 4,
+      "significant_wave_height_m": 2,
+      "average_wave_period_s": 5.1,
+      "average_wavelength_m": 30.2,
+      "wind_speed_range_kn": [
+        17,
+        21
+      ]
+    },
+    {
+      "source_level": 5,
+      "significant_wave_height_m": 3.2,
+      "average_wave_period_s": 6.4,
+      "average_wavelength_m": 48.8,
+      "wind_speed_range_kn": [
+        22,
+        27
+      ]
+    },
+    {
+      "source_level": 6,
+      "significant_wave_height_m": 4.4,
+      "average_wave_period_s": 7.5,
+      "average_wavelength_m": 64.4,
+      "wind_speed_range_kn": [
+        28,
+        33
+      ]
+    }
+  ]
+}

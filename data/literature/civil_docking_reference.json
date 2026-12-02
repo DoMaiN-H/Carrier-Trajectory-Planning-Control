@@ -1,0 +1,124 @@
+{
+  "title": "民用对接试验的执行器响应、末端误差与停车持续时间对照",
+  "scope": "每组数字保留原研究对象与用途。各组之间没有共用的验收标准。",
+  "sources": {
+    "blume2018": {
+      "title": "Object recognition and position determination in agriculture using the example of a coupling assistant",
+      "doi": "10.15150/lt.2018.3176",
+      "authors": [
+        "Tobias Blume",
+        "Ilja Stasewitsch",
+        "Jan Schattenberg",
+        "Ludger Frerichs"
+      ],
+      "locator": "图5、式1.1–1.5附近的模型说明及印刷第8页表1",
+      "url": "https://doi.org/10.15150/lt.2018.3176"
+    },
+    "schwesinger2016": {
+      "title": "Automated Valet Parking and Charging for e-Mobility: Results of the V-Charge Project",
+      "doi": "10.1109/IVS.2016.7535380",
+      "locator": "第 X 节 The Parking Planner、Results，表 IV–V 附近正文",
+      "url": "https://www.robots.ox.ac.uk/~mobile/Papers/schwesinger_iv16_vcharge.pdf"
+    },
+    "nav2": {
+      "title": "Nav2 CheckStopStatus",
+      "locator": "Lyrical 文档，Input Ports，duration_stopped",
+      "url": "https://ros-navigation.github.io/mkdocs.nav2.org/lyrical/configuration_and_development/configuration_guide/core_servers/bt_plugins/actions/CheckStopStatus/"
+    }
+  },
+  "agricultural_coupling": {
+    "source_id": "blume2018",
+    "vehicle_and_reference": "农用拖拉机接近割草机具，以拖拉机连接点为末端参考点。",
+    "steering_dynamics": {
+      "model": "first_order_lag",
+      "time_constant_s": 0.375,
+      "origin": "作者由转向阶跃响应辨识。",
+      "pure_dead_time_s": null,
+      "controller_sample_rate_hz": 10
+    },
+    "authors_acceptance": {
+      "max_abs_lateral_offset_m_exclusive": 0.03,
+      "max_abs_angle_error_deg_exclusive": 2.5
+    },
+    "published_trials": {
+      "columns": [
+        "run",
+        "onboard_lateral_mm",
+        "absolute_lateral_mm",
+        "onboard_angle_deg",
+        "absolute_angle_deg"
+      ],
+      "rows": [
+        [
+          1,
+          1.1,
+          4,
+          1.99,
+          0.44
+        ],
+        [
+          2,
+          3.9,
+          8,
+          1.06,
+          0.95
+        ],
+        [
+          3,
+          1.5,
+          8.5,
+          1.59,
+          2.41
+        ],
+        [
+          4,
+          8.4,
+          24,
+          0.77,
+          0.45
+        ],
+        [
+          5,
+          0.9,
+          2,
+          0.87,
+          1.34
+        ],
+        [
+          6,
+          3.3,
+          9.5,
+          0.91,
+          1.62
+        ]
+      ],
+      "value_type": "原文表1分别报告车载检测与实际末端偏差，保留表中非负读数。"
+    }
+  },
+  "civil_ev_charging": {
+    "source_id": "schwesinger2016",
+    "vehicle_and_reference": "自动泊车乘用车相对充电板的最终位姿。",
+    "authors_requirements": {
+      "longitudinal_abs_tolerance_m": 0.15,
+      "lateral_abs_tolerance_m": 0.1
+    },
+    "terminal_mean_absolute_deviation_m": {
+      "forward": {
+        "longitudinal": 0.033,
+        "lateral": 0.021
+      },
+      "reverse": {
+        "longitudinal": 0.068,
+        "lateral": 0.064
+      }
+    },
+    "measurement_context": "纵横向分别度量。正文另外报告267次泊车规划试验，未在该终点误差段落标明正向与倒向各自的样本量。"
+  },
+  "civil_robot_stop_example": {
+    "source_id": "nav2",
+    "evidence_type": "软件文档默认值",
+    "duration_stopped_default_ms": 1000,
+    "meaning": "该节点根据里程计速度持续低于阈值的时间判断停稳。此处只录入时间默认值。"
+  },
+  "application": "可分别核查执行器阶跃响应、车载估计对外部参考的偏差、按行驶方向分列的末端误差，以及持续停稳的判定。"
+}
