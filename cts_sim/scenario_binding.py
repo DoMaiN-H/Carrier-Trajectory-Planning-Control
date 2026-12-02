@@ -95,6 +95,8 @@ _S3_T03_P07_REV_DIST = 33.03861
 
 # Full-deck additions store tractor travel distance (m) and PCHIP steering (rad).
 # Each reverse leg has zero steering from the aligned forward cusp.
+# Starboard S04–S08 straight exit/reverse legs stay within 12.0 m (cusp y <= 22.0 m)
+# to clear the P10–P12 diagonal row. T01 (x = 102.5 m) straight alignment stays within 12.0 m.
 _M1_STARBOARD_SOUTH_FORWARD_KNOTS = (
     (0.00000000, 0.0000000000),
     (7.90907875, 0.0019009824),
@@ -494,17 +496,23 @@ def build_m0_footprints(
     use_two_layer_deck_boundary: bool = False,
     plant: PlantConfig | None = None,
 ) -> VehicleFootprints:
-    """Build exact folded aircraft + tractor footprints with tight 8-disc cover (6 + 2)."""
+    """Build exact folded aircraft and tractor footprints with a tight 14-disc cover (12 + 2)."""
     plant = build_m0_plant_config(root) if plant is None else plant
     poly_m, _ = load_aircraft_polygons(root)
-    # 6 tight discs aligned with folded wing hinge stations (all discs have >=0.20 m bilateral SDF expansion in bay)
+    # Split the wider sections across the centerline to limit protrusion at the folded wings.
     slices = (
-        box(4.8, -5.0, 10.3, 5.0),
-        box(-0.33, -5.0, 4.8, 5.0),
-        box(-3.60, 0.0, -0.33, 5.0),
-        box(-3.60, -5.0, -0.33, 0.0),
-        box(-8.20, 0.0, -3.60, 5.0),
-        box(-8.20, -5.0, -3.60, 0.0),
+        box(6.0, -5.0, 10.3, 5.0),
+        box(2.0, -5.0, 6.0, 5.0),
+        box(0.4, -5.0, 2.0, 5.0),
+        box(-1.0, 0.0, 0.4, 5.0),
+        box(-1.0, -5.0, 0.4, 0.0),
+        box(-2.3, 0.0, -1.0, 5.0),
+        box(-2.3, -5.0, -1.0, 0.0),
+        box(-3.6, 0.0, -2.3, 5.0),
+        box(-3.6, -5.0, -2.3, 0.0),
+        box(-5.6, -5.0, -3.6, 5.0),
+        box(-8.2, 0.0, -5.6, 5.0),
+        box(-8.2, -5.0, -5.6, 0.0),
     )
     aircraft_discs = []
     for sl in slices:

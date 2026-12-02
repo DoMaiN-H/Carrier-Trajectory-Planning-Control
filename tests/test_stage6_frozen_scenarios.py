@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
 import pytest
 import shapely
+from shapely.geometry import Polygon
 
-from cts_sim.config import ROOT, load_sea_states, load_wave_test_seeds
+from cts_sim.config import ROOT, load_json, load_sea_states, load_wave_test_seeds
 from cts_sim.dynamics.inverse_dynamics import evaluate_inverse_dynamics_batch
-from cts_sim.dynamics.kinematics import generalized_reference, wrap_angle
+from cts_sim.dynamics.kinematics import generalized_reference, heading, left, wrap_angle
+from cts_sim.environment.geometry import Scene, place_polygon
 from cts_sim.environment.wave_deck import M_dir
 from cts_sim.experiments.pilot_step0 import (
     run_step0_pilot,
@@ -21,7 +24,7 @@ from cts_sim.experiments.pilot_step0 import (
 )
 from cts_sim.planning.planner import HomotopySTDPPlanner, ThreeCheckpointReplanner
 from cts_sim.planning.risk_field import AdhesionRiskEvaluator, RiskMode
-from cts_sim.planning.stage2_nlp import compute_corridor_safe_boxes
+from cts_sim.planning.stage2_nlp import _contact_boxes, compute_corridor_safe_boxes
 from cts_sim.scenario_binding import (
     BENCHMARK_SCENES,
     PRIMARY_REAL_DECK_SCENES,
@@ -31,6 +34,7 @@ from cts_sim.scenario_binding import (
     build_scenario_bundle,
     build_scene_station_overlays,
     build_stage2_config,
+    load_aircraft_polygons,
     load_deck_stations,
     load_frozen_scenes,
 )
@@ -53,12 +57,12 @@ def test_v1_v2_m0_frozen_configs_and_static_bottleneck():
     assert np.isclose(m0["aircraft_nose_hitch_ratio_pct"], 10.0, atol=1e-6)
 
 
-def test_fa18ef_8disc_cover_encloses_outline_and_clears_bay():
+def test_fa18ef_14disc_cover_encloses_outline_and_clears_bay():
     fp = build_m0_footprints(ROOT, use_two_layer_deck_boundary=False)
-    assert len(fp.trailer_discs) == 6
+    assert len(fp.trailer_discs) == 12
     assert len(fp.tractor_discs) == 2
 
-    # Dense boundary check: every point on the FA-18EF folded outline is inside the 6 discs
+    # Sample every edge of the folded FA-18EF outline.
     coords = shapely.get_coordinates(fp.trailer_polygon.exterior)
     dense = np.vstack([np.linspace(coords[i], coords[i + 1], 20) for i in range(len(coords) - 1)])
     covered = np.zeros(len(dense), dtype=bool)
@@ -73,9 +77,81 @@ def test_fa18ef_8disc_cover_encloses_outline_and_clears_bay():
         t_cov |= np.hypot(t_coords[:, 0] - d.x, t_coords[:, 1] - d.y) <= d.radius + 1e-12
     assert bool(np.all(t_cov))
 
-    # Inside the S1 bay (width 12.8 m, half-width 6.40 m), all 6 discs clear curbs by > 1.2 m (> 0.80 m)
+    # The full trailer cover clears both curbs inside the 12.8 m-wide S1 bay.
     max_y_reach = max(abs(d.y) + d.radius for d in fp.trailer_discs)
-    assert 6.40 - max_y_reach > 1.20
+    assert 6.40 - max_y_reach > 1.50
+
+
+def test_all_28_deck_stations_pairwise_and_t01_p11_support_exits():
+    env = load_json(ROOT / "data" / "Carrier_Environment.json")
+    regions = [
+        region for key in ("parking_regions", "support_regions", "takeoff_regions")
+        for region in env[key]
+    ]
+    env_poses = {r["id"]: (*r["center"], r["heading_deg"]) for r in regions}
+    stations = load_deck_stations(ROOT)["站位"]
+    station_poses = {
+        s["编号"]: (s["x_deck_m"], s["y_deck_m"], s["theta_deck_deg"]) for s in stations
+    }
+    assert len(regions) == len(stations) == len(env_poses) == len(station_poses) == 28
+    assert env_poses.keys() == station_poses.keys()
+    for sid, (x, y, yaw) in env_poses.items():
+        station_x, station_y, station_yaw = station_poses[sid]
+        heading_error = (yaw - station_yaw + 180.0) % 360.0 - 180.0
+        np.testing.assert_allclose(
+            (x - station_x, y - station_y, heading_error), 0.0, atol=1e-2, rtol=0, err_msg=sid,
+        )
+    assert env_poses["T01"] == (102.5, 67.0, 0.0)
+    assert station_poses["P11"][2] == -45.0
+
+    # Static aircraft are placed at station evaluation point E.
+    _, outline = load_aircraft_polygons(ROOT)
+    aircraft = {
+        sid: place_polygon(outline, (x, y), np.deg2rad(yaw))
+        for sid, (x, y, yaw) in env_poses.items()
+    }
+    pairs = list(combinations(aircraft, 2))
+    assert len(pairs) == 378
+    for a, b in pairs:
+        gap = aircraft[a].distance(aircraft[b])
+        assert gap >= 2.50, (a, b, gap)
+    assert aircraft["T01"].distance(aircraft["P09"]) >= 2.80
+
+    occupied = ("P01", "P02", "P04", "P06", "P08", "P09", "P10", "P12", "P14", "P16", "S02", "S05")
+    deck, island = Polygon(env["outer_boundary"]), Polygon(env["island"]["polygon"])
+    plant = build_m0_plant_config(ROOT)
+    fp = build_m0_footprints(ROOT, use_two_layer_deck_boundary=True, plant=plant)
+    planner_cfg, stage2_cfg = build_planner_config(ROOT), build_stage2_config(ROOT)
+    legs = [("T01", 12.0, 2.50), ("P11", 16.0, 1.20)]
+    legs.extend((f"S{i:02}", 12.0, 2.0) for i in range(1, 9))
+    scenes = {}
+    for sid, length, min_clearance in legs:
+        occupied_stations = tuple(s for s in occupied if s != sid)
+        if occupied_stations not in scenes:
+            solids = shapely.union_all([island, *(aircraft[s] for s in occupied_stations)])
+            scene = Scene(deck, solids)
+            scenes[occupied_stations] = scene, scene.sdf(0.15)
+        scene, sdf = scenes[occupied_stations]
+        x, y, heading_deg = env_poses[sid]
+        yaw = np.deg2rad(heading_deg)
+        axis = heading(yaw)
+        ex, ey = plant.geometry.evaluation_offset
+        main_gear = np.array([x, y]) - ex * axis - ey * left(axis)
+        travel = np.linspace(0.0, length, round(length / 0.05) + 1)
+        states = np.zeros((len(travel), 8))
+        states[:, :2] = main_gear + travel[:, None] * axis
+        states[:, 2] = yaw
+
+        check, _ = fp._check_path(scene, None, states[:, :4], planner_cfg, plant, exact=True)
+        assert check.feasible, (sid, check)
+        # A straight translation can decrease the sampled gap by at most half a step.
+        assert check.solid_clearance - travel[1] / 2 >= min_clearance, (sid, check.solid_clearance)
+        boxes = compute_corridor_safe_boxes(sdf, states, fp, plant, stage2_cfg)
+        assert boxes.x_min.shape == (len(states), 14), sid
+        if sid == "T01":
+            lower, upper = _contact_boxes(sdf, states, plant, stage2_cfg)
+            assert lower.shape == upper.shape == (len(states), 7, 2)
+            assert np.min(upper - lower) >= 2.0
 
 
 def test_all_28_deck_stations_and_s1_s2_s3_corridors_feasible():
@@ -98,7 +174,7 @@ def test_all_28_deck_stations_and_s1_s2_s3_corridors_feasible():
             assert chk.feasible, f"{sid}/{corr.corridor_id} infeasible: {chk}"
             assert chk.solid_clearance >= 1.60
             assert chk.deck_clearance >= 6.0
-            # Verify conservative SDF 8-disc safe-box expansion succeeds for Stage-2 Corridor NLP
+            # Verify conservative SDF safe-box expansion for the Stage-2 Corridor NLP.
             boxes = compute_corridor_safe_boxes(bundle.sdf, poses, bundle.footprints, bundle.plant_config, build_stage2_config(ROOT))
             assert float(np.min(np.minimum(boxes.x_max - boxes.x_min, boxes.y_max - boxes.y_min))) >= 0.50
             ep = float(np.linalg.norm(corr.goal[:2] - goal_m))
