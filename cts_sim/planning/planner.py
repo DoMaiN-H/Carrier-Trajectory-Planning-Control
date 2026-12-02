@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from heapq import heappop, heappush
 from itertools import count
 from time import perf_counter
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.integrate import solve_ivp, trapezoid
@@ -99,11 +100,22 @@ class VehicleFootprints:
             object.__setattr__(self, name, discs)
 
     @staticmethod
-    def _disc_coords(discs, xy, yaw):
+    def disc_coords(discs, xy, yaw):
         local = np.array([(d.x, d.y) for d in discs])
         c, s = np.cos(yaw)[..., None], np.sin(yaw)[..., None]
         rotated = np.stack((c * local[:, 0] - s * local[:, 1], s * local[:, 0] + c * local[:, 1]), axis=-1)
         return xy[..., None, :] + rotated
+
+    _disc_coords = disc_coords
+
+    def check_path(self, scene, sdf, states, *, d_safe=0.80, d_edge=0.80,
+                   config=None, plant=None, exact=False) -> CollisionResult:
+        """Audit a path with the supplied margins and vehicle geometry."""
+        plant = self.plant if plant is None else plant
+        if plant is None:
+            raise ValueError("Path checking requires a PlantConfig")
+        margins = SimpleNamespace(d_safe=d_safe, d_edge=d_edge) if config is None else config
+        return self._check_path(scene, sdf, states, margins, plant, exact=exact)[0]
 
     def _check_path(self, scene, sdf, states, config, plant, *, exact=False):
         states = np.atleast_2d(states)
@@ -117,8 +129,8 @@ class VehicleFootprints:
         fast = np.zeros(len(states), dtype=bool)
         polygons = []
         if sdf is not None and not exact:
-            centers = np.concatenate((self._disc_coords(self.trailer_discs, pose.p_M, yaw),
-                                      self._disc_coords(self.tractor_discs, pose.p_H, pose.psi_T)), axis=1)
+            centers = np.concatenate((self.disc_coords(self.trailer_discs, pose.p_M, yaw),
+                                      self.disc_coords(self.tractor_discs, pose.p_H, pose.psi_T)), axis=1)
             radii = [disc.radius for disc in (*self.trailer_discs, *self.tractor_discs)]
             solid = np.min(sdf.lookup(centers, conservative=True) - radii, axis=1)
             if self.use_two_layer_deck_boundary:
@@ -893,11 +905,13 @@ class HomotopySTDPPlanner(_Planner):
 class ThreeCheckpointReplanner:
     """Freeze topology at departure and reschedule only the unexecuted suffix at each event."""
 
-    def __init__(self, planner, frame=None, mode=RiskMode.P1, predictor=None, H_d=0., *, dt=0.25, window_s=120.):
+    def __init__(self, planner, frame=None, mode=RiskMode.P1, predictor=None, H_d=0., *, dt=0.25, window_s=120.,
+                 quantile: float = 0.90):
         if not np.isfinite([dt, window_s, H_d]).all() or min(dt, window_s) <= 0 or H_d < 0:
             raise ValueError("Sampling interval and window must be positive and the valid horizon nonnegative")
         self.planner, self.frame, self.mode = planner, SurfaceFrame() if frame is None else frame, RiskMode(mode)
         self.predictor, self.H_d, self.dt = predictor, H_d, dt
+        self.quantile = quantile
         self.window_samples = max(1, round(window_s / dt))
 
     def _checkpoint_risk(self, motion, t_c):
@@ -910,7 +924,7 @@ class ThreeCheckpointReplanner:
             if np.shape(history) != (len(times), 9):
                 raise ValueError("The history source must return nine DeckState fields for each requested time")
         return AdhesionRiskEvaluator(self.planner.plant, self.frame, self.mode, history, self.predictor,
-                                     self.H_d, dt=self.dt, t_c=t_c,
+                                     self.H_d, dt=self.dt, t_c=t_c, quantile=self.quantile,
                                      trajectory=motion if self.mode is RiskMode.P_oracle else None)
 
     @staticmethod

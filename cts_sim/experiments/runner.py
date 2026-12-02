@@ -19,43 +19,68 @@ from urllib.parse import quote
 import numpy as np
 import pandas as pd
 
-from ..config import PlantConfig, SeaState, load_sea_states
+from ..config import (
+    ROOT, SeaState, load_predictor_config, load_sea_states, load_wave_protocol, load_wave_test_seeds,
+    normalize_mode_alias,
+)
 from ..control import CKinConfig, ControllerMode, NMPCConfig, run_closed_loop_tracking
 from ..control.nmpc import TrackingResult
 from ..dynamics.plant import Plant
-from ..environment.frames import SurfaceFrame
-from ..environment.geometry import Scene, SceneSDF
 from ..environment.wave_deck import M_dir
 from ..planning import (
-    CheckpointLog, CorridorPath, CorridorSafeBoxes, HomotopySTDPPlanner, PlanCost,
+    CheckpointLog, CorridorSafeBoxes, HomotopySTDPPlanner, PlanCost,
     PlanResult, PlanTrajectory, PlannerConfig, ReferenceSnapshot, RiskMode, Stage2Config,
-    Stage2CorridorNLP, ThreeCheckpointReplanner, VehicleFootprints,
+    Stage2CorridorNLP, ThreeCheckpointReplanner,
 )
-from ..planning.stage2_nlp import _Segment
-from ..prediction import ConditionalDeckDistribution
+from ..planning.stage2_nlp import ReferenceSegment
+from ..prediction import (
+    ConditionalDeckDistribution, DirectVARPredictor, benchmark_sea_state_predictors,
+    extract_wave_channels, load_wave_trajectory,
+)
+from ..scenarios import ScenarioBundle
 from ..prediction.predictors import ZeroMeanPredictor
+from ..prediction.validation import _benchmark, _origins, _select_var
 
 
 TRACK_A_GROUPS = ("P_flat+C0_mean", "P0+C0_mean", "P_env+C0_mean", "P1+C0_mean",
                   "P0+C1", "P_env+C1", "P1+C1", "P_ora+C_ora")
 TRACK_B_LADDER = ("C_kin", "C0_zoh", "C0_mean", "C1", "C_oracle")
-_HISTORY_DT = 0.25
-_HISTORY_S = 120.
+_PREDICTOR_DEFAULTS = load_predictor_config()
+_HISTORY_DT = _PREDICTOR_DEFAULTS.dt_sample_s
+_HISTORY_S = _PREDICTOR_DEFAULTS.history_window_s
 
 
-@dataclass(frozen=True)
-class ScenarioBundle:
-    scene_id: str
-    scene: Scene
-    sdf: SceneSDF | None
-    footprints: VehicleFootprints
-    plant_config: PlantConfig
-    frame: SurfaceFrame
-    corridors: tuple[CorridorPath, ...]
-    x_gate: float
-    wave_headings_deg: tuple[float, ...]
-    goal_pose: tuple[float, ...] | np.ndarray | None
-    sdf_resolution: float
+def fit_deck_predictor_9d(sea_state, chi_deg, *, fast=True, root=ROOT,
+                          predictor_config=None) -> tuple[DirectVARPredictor, float]:
+    """Calibrate and fit a predictor for all nine motion channels at one heading."""
+    cfg = load_predictor_config(root) if predictor_config is None else predictor_config
+    chi = np.deg2rad(chi_deg)
+    if isinstance(sea_state, SeaState):
+        # Use the archived split's independent seeds to generate train/validation
+        # waves for a custom climate, with the same causal calibration protocol.
+        seeds_by_level = load_wave_test_seeds(root)["sea_states"]
+        seeds = seeds_by_level[min(seeds_by_level, key=int)]
+        protocol = load_wave_protocol(root).dir
+        train, validation = [
+            extract_wave_channels(M_dir(sea_state, seeds[replicate], chi, protocol=protocol), cfg.dt_sample_s, 9)
+            for replicate in (cfg.train_replicate, cfg.val_replicate)
+        ]
+        prefix = "fast_" if fast else ""
+        stride = getattr(cfg, prefix + "validation_stride")
+        horizon = cfg.max_horizon_steps
+        model = _select_var(train, validation, horizon, getattr(cfg, prefix + "var_lag_candidates"),
+                            getattr(cfg, prefix + "ridge_alpha_candidates"), stride)
+        start = round(cfg.history_window_s / cfg.dt_sample_s) - 1
+        origins = _origins(validation, model.p, horizon, start, stride)
+        bench = _benchmark(validation, origins, {"Direct-VAR": model}, horizon, cfg.dt_sample_s,
+                           cfg.history_window_s, {}, skill_ratio=cfg.hd_skill_ratio)
+        return model, float(np.clip(bench.H_d, *cfg.valid_horizon_range_s))
+    bench = benchmark_sea_state_predictors(sea_state, chi=chi, channels=9, config=cfg, fast=fast, root=root)
+    wave = load_wave_trajectory(sea_state, cfg.train_replicate, chi, root)
+    train = extract_wave_channels(wave, cfg.dt_sample_s, 9)
+    selected = bench.selected_parameters
+    model = DirectVARPredictor(selected["p"], selected["alpha"], cfg.max_horizon_steps).fit(train)
+    return model, float(np.clip(bench.H_d, *cfg.valid_horizon_range_s))
 
 
 @dataclass(frozen=True)
@@ -164,22 +189,24 @@ def _trial_plant(bundle, spec):
     for alias, body in (("mass_t", "tractor"), ("mass_a", "trailer")):
         if alias in changes:
             changes[body] = replace(changes.get(body, getattr(cfg, body)), mass=changes.pop(alias))
-    changes.update(mu=spec.mu, dt=0.01)
+    changes["mu"] = spec.mu
     return replace(cfg, **changes), frame
 
 
-def _history(motion, departure, predictor=None):
-    count = max(getattr(predictor, "p", 1), round(_HISTORY_S / _HISTORY_DT))
-    return motion.sample_at(departure - _HISTORY_DT * np.arange(count-1, -1, -1))
+def _history(motion, departure, predictor=None, *, history_dt=_HISTORY_DT, history_window_s=_HISTORY_S):
+    count = max(getattr(predictor, "p", 1), round(history_window_s / history_dt))
+    return motion.sample_at(departure - history_dt * np.arange(count-1, -1, -1))
 
 
 class _DepartureForecastMotion:
     """Give a frozen Track B planner actual samples only through departure."""
 
-    def __init__(self, motion, departure, predictor, horizon):
+    def __init__(self, motion, departure, predictor, horizon, *,
+                 history_dt=_HISTORY_DT, history_window_s=_HISTORY_S):
         self.motion, self.departure = motion, departure
         self.distribution = ConditionalDeckDistribution(
-            _history(motion, departure, predictor), predictor, horizon, _HISTORY_DT,
+            _history(motion, departure, predictor, history_dt=history_dt, history_window_s=history_window_s),
+            predictor, horizon, history_dt,
         )
 
     def sample_at(self, times):
@@ -193,43 +220,67 @@ class _DepartureForecastMotion:
         return samples
 
 
-def _refine(stage, plan, mode, motion, predictor, horizon):
+def _refine(stage, plan, mode, motion, predictor, horizon, *, history_dt, history_window_s):
     # Stage-2 has two native sources. Constant causal nominal inputs are the
     # zero-horizon special case of its forecast source.
     trajectory = plan.trajectory
+    history_options = dict(history_dt=history_dt, history_window_s=history_window_s)
     if mode is RiskMode.P1:
         return stage.solve(trajectory, source_mode="P1", deck_motion=motion, predictor=predictor,
-                           H_d=horizon, history_dt=_HISTORY_DT, history_window_s=_HISTORY_S)
+                           H_d=horizon, **history_options)
     if mode in (RiskMode.P0, RiskMode.P_env):
         departure = trajectory.t[0]
-        history = _history(motion, departure)
+        history = _history(motion, departure, **history_options)
         nominal = history[-1] if mode is RiskMode.P0 else history.mean(axis=0)
         snapshot = stage.solve(trajectory, source_mode="P1", history_samples=nominal[None],
-                               predictor=ZeroMeanPredictor(), H_d=0., history_dt=_HISTORY_DT)
+                               predictor=ZeroMeanPredictor(), H_d=0., **history_options)
         identity = sha256(f"{mode.value}:{snapshot.snapshot_id}".encode()).hexdigest()
         return replace(snapshot, source_mode=mode.value, snapshot_id=identity)
     # The oracle planner and controller have truth access. Stage-2 still uses
     # a causal flat nominal, as in the zero-leakage reference contract.
-    return stage.solve(trajectory, source_mode="P_flat")
+    return stage.solve(trajectory, source_mode="P_flat", **history_options)
+
+
+def _plan_trial(bundle, spec, *, planner_config, predictor, H_d, sea_states, frozen,
+                history_dt, history_window_s, risk_quantile):
+    mode = RiskMode(normalize_mode_alias(spec.planner_mode))
+    plant, frame = _trial_plant(bundle, spec)
+    motion = _motion(spec, sea_states)
+    plan_motion = (_DepartureForecastMotion(motion, spec.t0_s, predictor, H_d,
+                                           history_dt=history_dt, history_window_s=history_window_s)
+                   if frozen and mode is RiskMode.P1 else motion)
+    sdf = bundle.sdf if bundle.sdf is not None else bundle.scene.sdf(bundle.sdf_resolution)
+    config = replace(planner_config, w_D=spec.w_D)
+    planner = HomotopySTDPPlanner(bundle.scene, plant, bundle.footprints, config, sdf=sdf)
+    replanner = ThreeCheckpointReplanner(planner, frame, mode, predictor, H_d,
+                                        dt=history_dt, window_s=history_window_s, quantile=risk_quantile)
+    plan = replanner.plan(bundle.corridors, plan_motion, x_gate=bundle.x_gate, t0=spec.t0_s)
+    return plan, mode, plant, frame, motion, sdf
+
+
+def plan_only_trial(bundle, spec, *, planner_config, predictor=None, H_d=0.0, sea_states=None,
+                    history_dt=None, history_window_s=None, risk_quantile=None) -> PlanResult:
+    """Run Stage-1 for one waveform and return its plan without refining or tracking."""
+    plan, *_ = _plan_trial(
+        bundle, spec, planner_config=planner_config, predictor=predictor, H_d=H_d,
+        sea_states=sea_states, frozen=False,
+        history_dt=_HISTORY_DT if history_dt is None else history_dt,
+        history_window_s=_HISTORY_S if history_window_s is None else history_window_s,
+        risk_quantile=_PREDICTOR_DEFAULTS.causal_envelope_quantile if risk_quantile is None else risk_quantile,
+    )
+    return plan
 
 
 def _plan_and_refine(bundle, spec, record, *, planner_config, stage2_config, predictor, H_d,
-                     sea_states, frozen):
+                     sea_states, frozen, history_dt, history_window_s, risk_quantile):
     plan = snapshot = stage = motion = None
     started = perf_counter()
     try:
-        planner_name = "P_oracle" if spec.planner_mode == "P_ora" else spec.planner_mode
-        mode = RiskMode(planner_name)
-        plant, frame = _trial_plant(bundle, spec)
-        motion = _motion(spec, sea_states)
-        plan_motion = (_DepartureForecastMotion(motion, spec.t0_s, predictor, H_d)
-                       if frozen and mode is RiskMode.P1 else motion)
-        sdf = bundle.sdf if bundle.sdf is not None else bundle.scene.sdf(bundle.sdf_resolution)
-        config = replace(planner_config, w_D=spec.w_D)
-        planner = HomotopySTDPPlanner(bundle.scene, plant, bundle.footprints, config, sdf=sdf)
-        replanner = ThreeCheckpointReplanner(planner, frame, mode, predictor, H_d,
-                                            dt=_HISTORY_DT, window_s=_HISTORY_S)
-        plan = replanner.plan(bundle.corridors, plan_motion, x_gate=bundle.x_gate, t0=spec.t0_s)
+        plan, mode, plant, frame, motion, sdf = _plan_trial(
+            bundle, spec, planner_config=planner_config, predictor=predictor, H_d=H_d,
+            sea_states=sea_states, frozen=frozen, history_dt=history_dt,
+            history_window_s=history_window_s, risk_quantile=risk_quantile,
+        )
     except Exception as exc:
         record.plan_solve_time_s = perf_counter() - started
         record.failure_category = "PLANNING_ERROR"
@@ -248,7 +299,8 @@ def _plan_and_refine(bundle, spec, record, *, planner_config, stage2_config, pre
     started = perf_counter()
     try:
         stage = Stage2CorridorNLP(bundle.scene, plant, bundle.footprints, stage2_config, sdf=sdf, frame=frame)
-        snapshot = _refine(stage, plan, mode, motion, predictor, H_d)
+        snapshot = _refine(stage, plan, mode, motion, predictor, H_d,
+                           history_dt=history_dt, history_window_s=history_window_s)
     except Exception as exc:
         record.stage2_solve_time_s = perf_counter() - started
         record.failure_category = "STAGE2_ERROR"
@@ -278,13 +330,15 @@ def _rms(values):
     return float(np.sqrt(np.mean(np.square(values))))
 
 
-def _track(record, stage, plan, snapshot, motion, *, nmpc_config, ckin_config, predictor, H_d):
+def _track(record, stage, plan, snapshot, motion, *, nmpc_config, ckin_config, predictor, H_d,
+           history_dt, history_window_s):
     plant = _MeasuredPlant(stage.plant, stage.model.frame)
     try:
-        controller = "C_oracle" if record.controller_mode == "C_ora" else record.controller_mode
+        controller = normalize_mode_alias(record.controller_mode)
         result = run_closed_loop_tracking(
             plant, stage.scene, stage.footprints, snapshot, motion, controller, config=nmpc_config,
             ckin_config=ckin_config, predictor=predictor, H_d=H_d, symbolic_model=stage.model,
+            history_dt=history_dt, history_window_s=history_window_s,
         )
     except Exception as exc:
         record.failure_category = "TRACKING_ERROR"
@@ -323,33 +377,94 @@ def _track(record, stage, plan, snapshot, motion, *, nmpc_config, ckin_config, p
     return result
 
 
-def run_track_a_trial(bundle, spec, *, planner_config, stage2_config, nmpc_config,
-                      ckin_config, predictor, H_d, save_trace_path=None, sea_states=None):
+def run_single_trial(bundle, spec, *, planner_config, stage2_config, nmpc_config, ckin_config,
+                     predictor, H_d, save_trace_path=None, sea_states=None, history_dt=None,
+                     history_window_s=None, risk_quantile=None) -> tuple[TrialRecord, "TrialTrace"]:
     """Plan and replay one waveform, retaining rows for all three failure stages."""
+    history_dt = _HISTORY_DT if history_dt is None else history_dt
+    history_window_s = _HISTORY_S if history_window_s is None else history_window_s
+    risk_quantile = _PREDICTOR_DEFAULTS.causal_envelope_quantile if risk_quantile is None else risk_quantile
     started = perf_counter()
     record = _trial_record(spec)
     plan, snapshot, stage, motion = _plan_and_refine(
         bundle, spec, record, planner_config=planner_config, stage2_config=stage2_config,
         predictor=predictor, H_d=H_d, sea_states=sea_states, frozen=False,
+        history_dt=history_dt, history_window_s=history_window_s, risk_quantile=risk_quantile,
     )
     tracking = None
     if record.stage2_success:
         tracking = _track(record, stage, plan, snapshot, motion, nmpc_config=nmpc_config,
-                          ckin_config=ckin_config, predictor=predictor, H_d=H_d)
+                          ckin_config=ckin_config, predictor=predictor, H_d=H_d,
+                          history_dt=history_dt, history_window_s=history_window_s)
     record.wall_time_s = perf_counter() - started
+    trace = TrialTrace(plan, snapshot, tracking)
     if save_trace_path is not None:
-        save_trace_npz(save_trace_path, plan, snapshot, tracking)
+        save_trace_npz(save_trace_path, *trace)
+    return record, trace
+
+
+def run_track_a_trial(bundle, spec, *, planner_config, stage2_config, nmpc_config,
+                      ckin_config, predictor, H_d, save_trace_path=None, sea_states=None,
+                      history_dt=None, history_window_s=None, risk_quantile=None):
+    record, _ = run_single_trial(
+        bundle, spec, planner_config=planner_config, stage2_config=stage2_config,
+        nmpc_config=nmpc_config, ckin_config=ckin_config, predictor=predictor, H_d=H_d,
+        save_trace_path=save_trace_path, sea_states=sea_states,
+        history_dt=history_dt, history_window_s=history_window_s, risk_quantile=risk_quantile,
+    )
     return record
+
+
+def run_multi_controller_trial(
+    bundle, spec, controllers, *, planner_config, stage2_config, nmpc_config, ckin_config,
+    predictor, H_d, sea_states=None, history_dt=None, history_window_s=None, risk_quantile=None,
+    save_trace_dir=None,
+) -> tuple[PlanResult | None, ReferenceSnapshot | None, dict[str, tuple[TrialRecord, TrackingResult | None]]]:
+    """Replay controllers in input order on one Stage-2 snapshot and wave realization."""
+    controllers = tuple(ControllerMode(normalize_mode_alias(mode)).value for mode in controllers)
+    if not controllers or len(set(controllers)) != len(controllers):
+        raise ValueError("Provide one or more distinct controller modes")
+    history_dt = _HISTORY_DT if history_dt is None else history_dt
+    history_window_s = _HISTORY_S if history_window_s is None else history_window_s
+    risk_quantile = _PREDICTOR_DEFAULTS.causal_envelope_quantile if risk_quantile is None else risk_quantile
+    base = _trial_record(spec)
+    base.snapshot_source = normalize_mode_alias(spec.planner_mode)
+    started = perf_counter()
+    plan, snapshot, stage, motion = _plan_and_refine(
+        bundle, spec, base, planner_config=planner_config, stage2_config=stage2_config,
+        predictor=predictor, H_d=H_d, sea_states=sea_states, frozen=False,
+        history_dt=history_dt, history_window_s=history_window_s, risk_quantile=risk_quantile,
+    )
+    shared_s = perf_counter() - started
+    results = {}
+    for controller in controllers:
+        started = perf_counter()
+        record = replace(base, trial_id=f"{base.trial_id}__{controller}", controller_mode=controller,
+                         group=f"{base.snapshot_source}+{controller}")
+        tracking = None
+        if record.stage2_success:
+            tracking = _track(record, stage, plan, snapshot, motion, nmpc_config=nmpc_config,
+                              ckin_config=ckin_config, predictor=predictor, H_d=H_d,
+                              history_dt=history_dt, history_window_s=history_window_s)
+        record.wall_time_s = shared_s + perf_counter() - started
+        if save_trace_dir is not None:
+            save_trace_npz(_trace_path(save_trace_dir, record.trial_id), plan, snapshot, tracking)
+        results[controller] = (record, tracking)
+    return plan, snapshot, results
 
 
 def run_track_b_ladder_for_waveform(bundle, base_spec, *, controllers=TRACK_B_LADDER,
                                    snapshot_source="P_flat", planner_config, stage2_config,
                                    nmpc_config, ckin_config, predictor, H_d, save_trace_dir=None,
-                                   sea_states=None):
+                                   sea_states=None, history_dt=None, history_window_s=None,
+                                   risk_quantile=None):
     """Build one causal snapshot and replay each mode using one realization."""
+    history_dt = _HISTORY_DT if history_dt is None else history_dt
+    history_window_s = _HISTORY_S if history_window_s is None else history_window_s
+    risk_quantile = _PREDICTOR_DEFAULTS.causal_envelope_quantile if risk_quantile is None else risk_quantile
     if snapshot_source not in ("P_flat", "P1"):
         raise ValueError("Track B snapshot_source must be P_flat or P1")
-    controllers = tuple(ControllerMode(mode).value for mode in controllers)
+    controllers = tuple(ControllerMode(normalize_mode_alias(mode)).value for mode in controllers)
     if len(set(controllers)) != len(controllers):
         raise ValueError("Each Track B controller may appear once per waveform")
     if not controllers:
@@ -361,6 +476,7 @@ def run_track_b_ladder_for_waveform(bundle, base_spec, *, controllers=TRACK_B_LA
     plan, snapshot, stage, motion = _plan_and_refine(
         bundle, spec, base, planner_config=planner_config, stage2_config=stage2_config,
         predictor=predictor, H_d=H_d, sea_states=sea_states, frozen=True,
+        history_dt=history_dt, history_window_s=history_window_s, risk_quantile=risk_quantile,
     )
     shared_s = perf_counter() - started
     records = []
@@ -371,7 +487,8 @@ def run_track_b_ladder_for_waveform(bundle, base_spec, *, controllers=TRACK_B_LA
         tracking = None
         if record.stage2_success:
             tracking = _track(record, stage, plan, snapshot, motion, nmpc_config=nmpc_config,
-                              ckin_config=ckin_config, predictor=predictor, H_d=H_d)
+                              ckin_config=ckin_config, predictor=predictor, H_d=H_d,
+                              history_dt=history_dt, history_window_s=history_window_s)
         record.wall_time_s = shared_s + perf_counter() - started
         if save_trace_dir is not None:
             save_trace_npz(_trace_path(save_trace_dir, record.trial_id), plan, snapshot, tracking)
@@ -414,7 +531,8 @@ def _run_worker(spec):
 
 def run_experiment_batch(bundles, jobs, *, n_workers=1, output_dir=None, planner_config=PlannerConfig(),
                          stage2_config=Stage2Config(), nmpc_config=NMPCConfig(), ckin_config=CKinConfig(),
-                         predictor=None, H_d=0., controllers=TRACK_B_LADDER, save_traces=False, sea_states=None):
+                         predictor=None, H_d=0., controllers=TRACK_B_LADDER, save_traces=False, sea_states=None,
+                         history_dt=None, history_window_s=None, risk_quantile=None):
     """Run one Track A trial or one Track B ladder per job, preserving job order.
 
     A predictor and horizon can be shared or supplied by sea-state label.
@@ -422,13 +540,13 @@ def run_experiment_batch(bundles, jobs, *, n_workers=1, output_dir=None, planner
     """
     started = perf_counter()
     n_workers = index(n_workers)
-    if not 1 <= n_workers <= 20:
-        raise ValueError("n_workers must be between 1 and 20")
+    if n_workers < 1:
+        raise ValueError("n_workers must be >= 1")
     if save_traces and output_dir is None:
         raise ValueError("Saving batch traces requires an output_dir")
     jobs, controllers = tuple(jobs), tuple(controllers)
     if any(job.track == "Track_B" for job in jobs):
-        controllers = tuple(ControllerMode(mode).value for mode in controllers)
+        controllers = tuple(ControllerMode(normalize_mode_alias(mode)).value for mode in controllers)
     identifiers = []
     for job in jobs:
         if job.track == "Track_B":
@@ -447,7 +565,8 @@ def run_experiment_batch(bundles, jobs, *, n_workers=1, output_dir=None, planner
     output_dir = None if output_dir is None else Path(output_dir)
     trace_dir = output_dir / "traces" if save_traces else None
     options = dict(planner_config=planner_config, stage2_config=stage2_config, nmpc_config=nmpc_config,
-                   ckin_config=ckin_config, predictor=predictor, H_d=H_d, sea_states=sea_states)
+                   ckin_config=ckin_config, predictor=predictor, H_d=H_d, sea_states=sea_states,
+                   history_dt=history_dt, history_window_s=history_window_s, risk_quantile=risk_quantile)
     inputs = (dict(bundles), options, controllers, trace_dir)
     if n_workers == 1 or not jobs:
         rows = [record for job in jobs for record in _run_job(job, *inputs)]
@@ -476,7 +595,7 @@ class TrialTrace(NamedTuple):
 
 
 _TRACE_TYPES = {cls.__name__: cls for cls in (
-    PlanResult, PlanTrajectory, PlanCost, CheckpointLog, ReferenceSnapshot, _Segment,
+    PlanResult, PlanTrajectory, PlanCost, CheckpointLog, ReferenceSnapshot, ReferenceSegment,
     CorridorSafeBoxes, TrackingResult,
 )}
 

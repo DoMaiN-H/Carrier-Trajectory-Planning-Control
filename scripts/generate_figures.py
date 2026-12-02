@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 import pandas as pd
 
-from cts_sim.config import ROOT, load_sea_states
+from cts_sim.config import ROOT, load_sea_states, load_wave_protocol, load_wave_test_seeds
 from cts_sim.environment.wave_deck import M_dir
 from cts_sim.experiments.plotting import (
     COLUMN_DOUBLE_MM,
@@ -28,7 +28,9 @@ from cts_sim.experiments.stats import (
     build_failure_and_timing_table,
     evaluate_endpoints_by_scene,
 )
-from cts_sim.scenario_binding import build_scenario_bundle, build_scene_station_overlays, format_scene_title
+from cts_sim.scenario_binding import (
+    build_scenario_bundle, build_scene_station_overlays, format_scene_title, load_frozen_params,
+)
 
 
 def _jsonify(obj):
@@ -46,30 +48,25 @@ def _jsonify(obj):
     return obj
 
 
-def _representative_waveform(rows):
-    """Keep both headings on the same sea state, departure, friction and replicate."""
-    ss_values = rows["sea_state"]
-    ss = 5 if ss_values.eq(5).any() else ss_values.max()
-    rows = rows.loc[ss_values.eq(ss)]
-    for column, preferred in (("t0_s", 120.0), ("mu", 0.60), ("replicate_id", "r3")):
+def _representative_waveform(rows, preferences):
+    """Select one waveform shared by all available headings."""
+    for column, preferred in preferences.items():
         if rows.empty:
             break
         values = rows[column]
-        selected = preferred if values.eq(preferred).any() else values.iloc[0]
+        selected = preferred if values.eq(preferred).any() else (
+            values.max() if column == "sea_state" else values.iloc[0]
+        )
         rows = rows.loc[values.eq(selected)]
     return rows
 
 
-def _representative_snapshot(rows):
+def _representative_snapshot(rows, preferences):
     rows = rows.dropna(subset=["snapshot_id"])
     if rows.empty:
         return rows
-    preferred = rows.loc[
-        rows["sea_state"].eq(5) & rows["replicate_id"].eq("r3")
-        & rows["t0_s"].eq(120.0) & rows["snapshot_source"].eq("P_flat")
-    ]
-    snapshot_id = (preferred if not preferred.empty else rows)["snapshot_id"].iloc[0]
-    return rows.loc[rows["snapshot_id"].eq(snapshot_id)]
+    preferred = _representative_waveform(rows, preferences)
+    return rows.loc[rows["snapshot_id"].eq(preferred["snapshot_id"].iloc[0])]
 
 
 def _tracking_annotations(scene_endpoints, overall):
@@ -81,11 +78,40 @@ def _tracking_annotations(scene_endpoints, overall):
 
 
 def main() -> None:
+    params = load_frozen_params(ROOT)
+    preset = params["experiment_presets"]
+    seeds = load_wave_test_seeds(ROOT)
+    split = seeds["split_policy"]
+    protocol = load_wave_protocol(ROOT)
+    contact = params["vehicle_sets"]["M0"]["tire_and_contact"]
+    terminal = params["terminal_acceptance"]
+    rho_plan_max = params["planner_hybrid_astar"]["tight_planning_limits"]["rho_plan_max"]
+    primary = protocol.dir.chi_primary_deg
+    reversal = seeds["synthesis_protocol"]["directional_wave_slope_transfer_M_dir"]["chi_reversal_deg"]
+
     parser = argparse.ArgumentParser(description="Generate preregistered statistics, support tables, and bilingual SCI figures.")
     parser.add_argument("--results-dir", type=Path, required=True, help="Directory containing trials_summary.csv and optional traces/.")
     parser.add_argument("--output-dir", type=Path, default=None, help="Output directory (defaults to <results-dir>/figures).")
     parser.add_argument("--langs", nargs="+", default=["zh", "en"], choices=["zh", "en"])
+    parser.add_argument("--headings", type=float, nargs="+", help="Restrict figures to these encounter headings (degrees).")
+    parser.add_argument("--sea-state", type=int, help=f"Sea-state filter (default representative: {preset['smoke_sea_state']}).",
+                        default=argparse.SUPPRESS)
+    parser.add_argument("--t0", type=float, default=argparse.SUPPRESS, help="Departure-time filter in seconds.")
+    parser.add_argument("--mu", type=float, default=argparse.SUPPRESS, help="Friction filter.")
+    parser.add_argument("--replicate", default=argparse.SUPPRESS, help="Waveform replicate filter.")
+    parser.add_argument("--snapshot-source", default=argparse.SUPPRESS, help="Track B reference-source filter.")
+    parser.add_argument("--wave-window-s", type=float, default=protocol.causal_history_window_s)
+    parser.add_argument("--wave-dt", type=float, default=preset["figure_wave_dt_s"])
     args = parser.parse_args()
+    preferences = {
+        "sea_state": preset["smoke_sea_state"], "t0_s": split["departure_t0_statistical_r3_r22_s"],
+        "mu": contact["mu_nominal"], "replicate_id": split["heldout_golden_trace"][0],
+    }
+    filters = {column: getattr(args, flag) for flag, column in (
+        ("sea_state", "sea_state"), ("t0", "t0_s"), ("mu", "mu"), ("replicate", "replicate_id"),
+    ) if hasattr(args, flag)}
+    preferences.update(filters)
+    snapshot_source = getattr(args, "snapshot_source", preset["figure_snapshot_source"])
 
     out_dir = args.output_dir or (args.results_dir / "figures")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -115,10 +141,20 @@ def main() -> None:
         )
         print(f"Saved support summary table ({lang}): {len(md.splitlines())} lines")
 
+    figure_rows = df
+    for column, value in filters.items():
+        figure_rows = figure_rows.loc[figure_rows[column].eq(value)]
+    if args.headings is not None:
+        figure_rows = figure_rows.loc[figure_rows["chi_deg"].isin(args.headings)]
+    figure_a = figure_rows.loc[figure_rows["track"].eq("Track_A")]
+    figure_b = figure_rows.loc[figure_rows["track"].eq("Track_B")]
+    if hasattr(args, "snapshot_source"):
+        figure_b = figure_b.loc[figure_b["snapshot_source"].eq(snapshot_source)]
+
     # Support figure: independent of whether experiment traces were saved.
     sea_states_map = load_sea_states(ROOT)
     seen_ss: set[int] = set()
-    for _, row in df.iterrows():
+    for _, row in figure_rows.iterrows():
         try:
             ss_num = int(row["sea_state"])
         except (TypeError, ValueError):
@@ -131,8 +167,8 @@ def main() -> None:
         t0 = float(row["t0_s"])
         rep_id = str(row["replicate_id"])
         sea = sea_states_map[ss_num]
-        motion = M_dir(sea, seed, np.deg2rad(chi_deg))
-        t_window = (t0, min(motion.period, t0 + 120.0))
+        motion = M_dir(sea, seed, np.deg2rad(chi_deg), protocol=protocol.dir)
+        t_window = (t0, min(motion.period, t0 + args.wave_window_s))
         for lang in args.langs:
             suffix = (
                 f"（SS{ss_num} {rep_id}，M_dir，χ={chi_deg:+.0f}°）"
@@ -144,7 +180,7 @@ def main() -> None:
                 motion,
                 sea_state=sea,
                 t_window=t_window,
-                dt=0.10,
+                dt=args.wave_dt,
                 title_suffix=suffix,
                 lang=lang,
                 output_stem=stem_wave,
@@ -162,12 +198,13 @@ def main() -> None:
     }
 
     # Core Figure Group 1: one matched waveform for each scene.
-    for scene_id, rows in df_a.groupby("scene_id", sort=False):
-        sub_a = _representative_waveform(rows)
+    for scene_id, rows in figure_a.groupby("scene_id", sort=False):
+        sub_a = _representative_waveform(rows, preferences)
         bundle = build_scenario_bundle(scene_id, build_sdf=False)
         panels = {}
         headings = sub_a["chi_deg"].dropna().unique()
-        representative_headings = [chi for chi in (45., -45.) if chi in headings] or list(headings[:1])
+        representative_headings = [chi for chi in (primary, reversal) if chi in headings]
+        representative_headings.extend(chi for chi in headings if chi not in representative_headings)
         for chi_val in representative_headings:
             panel_plans = {}
             sub_chi = sub_a[sub_a["chi_deg"] == chi_val]
@@ -180,15 +217,17 @@ def main() -> None:
                         panel_plans[mode] = plan
             if panel_plans:
                 panels[f"{scene_id} (χ={chi_val:+.0f}°)"] = panel_plans
-        if panels:
-            for lang in args.langs:
-                overlays, start_lbl, goal_lbl = build_scene_station_overlays(scene_id, lang=lang, root=ROOT)
-                stem = out_dir / f"fig_group1_planning_{scene_id}_{lang}"
+        panel_items = list(panels.items())
+        for lang in args.langs if panel_items else ():
+            overlays, start_lbl, goal_lbl = build_scene_station_overlays(scene_id, lang=lang, root=ROOT)
+            for i in range(0, len(panel_items), 2):
+                suffix = f"_part{i // 2 + 1}" if len(panel_items) > 2 else ""
+                stem = out_dir / f"fig_group1_planning_{scene_id}_{lang}{suffix}"
                 plot_path_planning_results(
                     bundle.scene,
                     bundle.footprints,
                     bundle.plant_config,
-                    panels,
+                    dict(panel_items[i:i + 2]),
                     lang=lang,
                     output_stem=stem,
                     station_overlays=overlays,
@@ -201,8 +240,8 @@ def main() -> None:
                 print(f"Saved Core Figure Group 1 ({scene_id}, {lang}): {stem}.pdf / .png")
 
     # Core Figure Groups 2 and 3: a common Track B reference for each scene.
-    for scene_id, rows in df_b.groupby("scene_id", sort=False):
-        sub_b = _representative_snapshot(rows)
+    for scene_id, rows in figure_b.groupby("scene_id", sort=False):
+        sub_b = _representative_snapshot(rows, {**preferences, "snapshot_source": snapshot_source})
         bundle = build_scenario_bundle(scene_id, build_sdf=False)
         results_by_mode = {}
         snapshot_obj = None
@@ -217,6 +256,7 @@ def main() -> None:
                     snapshot_obj = trace.snapshot
         if not results_by_mode:
             print(f"No tracking traces for the selected {scene_id} snapshot.")
+            continue
 
         scene_a = df_a.loc[df_a["scene_id"].eq(scene_id)]
         pareto_df = scene_a if not scene_a.empty else df_a
@@ -235,6 +275,8 @@ def main() -> None:
                 lang=lang,
                 output_stem=stem2,
                 snapshot=snapshot_obj,
+                position_tol_m=terminal["position_tolerance_m"],
+                heading_tol_deg=terminal["heading_tolerance_deg"],
                 plant_config=bundle.plant_config,
                 title_suffix=title,
             )
@@ -244,6 +286,7 @@ def main() -> None:
             plot_control_response_and_pareto(
                 results_by_mode,
                 pareto_df=pareto_df,
+                rho_plan_max=rho_plan_max,
                 threshold_df=threshold_df,
                 lang=lang,
                 output_stem=stem3,

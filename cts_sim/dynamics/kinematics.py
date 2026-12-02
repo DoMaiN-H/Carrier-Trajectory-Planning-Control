@@ -51,6 +51,22 @@ def reconstruct_pose(x, model: Articulation):
                 p_t, p_t + model.a * et, psi_t)
 
 
+def terminal_errors(state, target, geometry) -> tuple[float, float]:
+    pose = reconstruct_pose(np.stack((state, target)), geometry)
+    angle = state[2] - target[2]
+    return float(np.linalg.norm(pose.p_E[0] - pose.p_E[1])), float(abs(np.arctan2(np.sin(angle), np.cos(angle))))
+
+
+_terminal_errors = terminal_errors
+
+
+def pose_E_to_pose_M(x_E, y_E, psi_A_rad, beta_rad, geometry: Articulation) -> np.ndarray:
+    ex, ey = geometry.evaluation_offset
+    direction = heading(psi_A_rad)
+    x_M, y_M = np.array([x_E, y_E]) - ex * direction - ey * left(direction)
+    return np.array([x_M, y_M, float(psi_A_rad), float(beta_rad)], dtype=float)
+
+
 def delta_limit(model: Articulation):
     """Coaxial equilibrium steering bound for reverse travel."""
     return np.arctan(model.l_t / model.l_a)

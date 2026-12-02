@@ -1,6 +1,7 @@
 """SI-valued configuration and readers for the wave and motion datasets."""
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
 import json
 from math import isfinite, pi
 from pathlib import Path
@@ -14,6 +15,168 @@ ROOT = Path(__file__).resolve().parents[1]
 def load_json(path):
     with Path(path).open(encoding="utf-8-sig") as stream:
         return json.load(stream)
+
+
+MODE_ALIASES: dict[str, str] = {"P_ora": "P_oracle", "C_ora": "C_oracle"}
+
+
+def normalize_mode_alias(name: str) -> str:
+    return MODE_ALIASES.get(name, name)
+
+
+@dataclass(frozen=True)
+class UniTransferConfig:
+    period_s: float
+    dt_s: float
+    heave_K: float
+    heave_tau_s: float
+    roll_K_deg_per_m: float
+    roll_tau_s: float
+    pitch_K_deg_per_m: float
+    pitch_tau_s: float
+
+
+@dataclass(frozen=True)
+class DirTransferConfig:
+    period_s: float
+    dt_s: float
+    directional_spread_std_deg: float
+    chi_primary_deg: float
+    heave_K: float
+    heave_tau_z_s: float
+    pitch_K_theta_deg: float
+    pitch_tau_theta_s: float
+    roll_K_phi_deg: float
+    roll_omega_r_rad_s: float
+    roll_zeta_r: float
+    roll_tau_roll_lp_s: float
+
+
+@dataclass(frozen=True)
+class WaveProtocolConfig:
+    uni: UniTransferConfig
+    dir: DirTransferConfig
+    causal_history_window_s: float
+
+
+@dataclass(frozen=True)
+class DatasetPaths:
+    sea_states: Path
+    wave_test_seeds: Path
+    wave_elevation: Path
+    deck_motion: Path
+    civil_motion_observations: Path
+    params: Path
+    scenes: Path
+    corridors: Path
+    deck_stations: Path
+
+
+@dataclass(frozen=True)
+class PredictorConfig:
+    dt_sample_s: float
+    history_window_s: float
+    max_horizon_steps: int
+    var_lag_candidates: tuple[int, ...]
+    ridge_alpha_candidates: tuple[float, ...]
+    fast_var_lag_candidates: tuple[int, ...]
+    fast_ridge_alpha_candidates: tuple[float, ...]
+    valid_horizon_range_s: tuple[float, float]
+    hd_skill_ratio: float
+    causal_envelope_quantile: float
+    kelm_C_candidates: tuple[float, ...]
+    kelm_gamma_candidates: tuple[float, ...]
+    fast_kelm_C_candidates: tuple[float, ...]
+    fast_kelm_gamma_candidates: tuple[float, ...]
+    validation_stride: int
+    fast_validation_stride: int
+    kelm_max_samples: int
+    fast_kelm_max_samples: int
+    train_replicate: str
+    val_replicate: str
+    external_ship_validation: Path
+
+
+def load_dataset_paths(root=ROOT) -> DatasetPaths:
+    root = Path(root)
+    seeds_path = root / "configs/wave_test_seeds.json"
+    params_path = root / "configs/params_v1_v2_m0.json"
+    scenes_path = root / "configs/scenes_s1_s2_s3.json"
+    seeds = load_json(seeds_path) if seeds_path.is_file() else {}
+    params = load_json(params_path) if params_path.is_file() else {}
+    scenes = load_json(scenes_path) if scenes_path.is_file() else {}
+    return DatasetPaths(
+        sea_states=root / "data/literature/sea_states.json",
+        wave_test_seeds=seeds_path,
+        wave_elevation=root / (seeds.get("reference_wave_file") or "data/literature/wave_elevation.json"),
+        deck_motion=root / (seeds.get("reference_deck_file") or "data/simulation_v1/deck_motion.json"),
+        civil_motion_observations=root / (params.get("predictor", {}).get("external_ship_validation")
+                                          or "data/literature/civil_motion_observations.json"),
+        params=params_path,
+        scenes=scenes_path,
+        corridors=root / (scenes.get("corridors_path") or "configs/corridors_frozen.json"),
+        deck_stations=root / "data/\u7532\u677f\u529f\u80fd\u7ad9\u4f4d\u4f4d\u59ff\u53c2\u6570.json",
+    )
+
+
+def load_wave_protocol(root=ROOT, *, path: Path | None = None) -> WaveProtocolConfig:
+    path = Path(root) / "configs/wave_test_seeds.json" if path is None else Path(path)
+    return _load_wave_protocol(path if path == ROOT / "configs/wave_test_seeds.json" else path.resolve())
+
+
+@lru_cache(maxsize=None)
+def _load_wave_protocol(path: Path) -> WaveProtocolConfig:
+    protocol = load_json(path)["synthesis_protocol"]
+    uni = protocol["legacy_unidirectional_transfer_M_uni"]
+    direction = protocol["directional_wave_slope_transfer_M_dir"]
+    dt = float(protocol["dt_s"])
+    return WaveProtocolConfig(
+        uni=UniTransferConfig(
+            float(protocol["legacy_compatible_prefix_s"]), dt,
+            float(uni["heave"]["K"]), float(uni["heave"]["tau_s"]),
+            float(uni["roll"]["K_deg_per_m"]), float(uni["roll"]["tau_s"]),
+            float(uni["pitch"]["K_deg_per_m"]), float(uni["pitch"]["tau_s"]),
+        ),
+        dir=DirTransferConfig(
+            float(protocol["duration_s"]), dt, float(direction["directional_spread_std_deg"]),
+            float(direction["chi_primary_deg"]), float(direction["heave"]["K"]),
+            float(direction["heave"]["tau_z_s"]), float(direction["pitch"]["K_theta_deg"]),
+            float(direction["pitch"]["tau_theta_s"]), float(direction["roll"]["K_phi_deg"]),
+            float(direction["roll"]["omega_r_rad_s"]), float(direction["roll"]["zeta_r"]),
+            float(direction["roll"]["tau_roll_lp_s"]),
+        ),
+        causal_history_window_s=float(protocol["causal_history_window_s"]),
+    )
+
+
+def load_predictor_config(root=ROOT, *, params_path: Path | None = None,
+                          seeds_path: Path | None = None) -> PredictorConfig:
+    paths = load_dataset_paths(root)
+    pred = load_json(paths.params if params_path is None else params_path)["predictor"]
+    split = load_wave_test_seeds(root, path=paths.wave_test_seeds if seeds_path is None else seeds_path)["split_policy"]
+    return PredictorConfig(
+        dt_sample_s=float(pred["dt_sample_s"]),
+        history_window_s=float(pred["history_window_s"]),
+        max_horizon_steps=int(pred["max_horizon_steps"]),
+        var_lag_candidates=tuple(pred["var_lag_candidates"]),
+        ridge_alpha_candidates=tuple(pred["ridge_alpha_candidates"]),
+        fast_var_lag_candidates=tuple(pred["fast_var_lag_candidates"]),
+        fast_ridge_alpha_candidates=tuple(pred["fast_ridge_alpha_candidates"]),
+        valid_horizon_range_s=tuple(pred["valid_horizon_range_s"]),
+        hd_skill_ratio=float(pred["hd_skill_ratio"]),
+        causal_envelope_quantile=float(pred["causal_envelope_quantile"]),
+        kelm_C_candidates=tuple(pred["kelm_benchmark"]["C_candidates"]),
+        kelm_gamma_candidates=tuple(pred["kelm_benchmark"]["gamma_candidates"]),
+        fast_kelm_C_candidates=tuple(pred["fast_kelm_C_candidates"]),
+        fast_kelm_gamma_candidates=tuple(pred["fast_kelm_gamma_candidates"]),
+        validation_stride=int(pred["validation_stride"]),
+        fast_validation_stride=int(pred["fast_validation_stride"]),
+        kelm_max_samples=int(pred["kelm_max_samples"]),
+        fast_kelm_max_samples=int(pred["fast_kelm_max_samples"]),
+        train_replicate=split["train_dev"][0],
+        val_replicate=split["validation_tuning"][0],
+        external_ship_validation=Path(root) / pred["external_ship_validation"],
+    )
 
 
 def _positive(*values):
@@ -33,29 +196,29 @@ class SeaState:
         return replace(self, **changes)
 
 
-def load_sea_states(root=ROOT):
-    cases = load_json(Path(root) / "data/literature/sea_states.json")["cases"]
+def load_sea_states(root=ROOT, *, path: Path | None = None):
+    cases = load_json(load_dataset_paths(root).sea_states if path is None else path)["cases"]
     return {
         row["source_level"]: SeaState(row["significant_wave_height_m"], row["average_wave_period_s"])
         for row in cases
     }
 
 
-def load_wave_test_seeds(root=ROOT):
-    return load_json(Path(root) / "configs/wave_test_seeds.json")
+def load_wave_test_seeds(root=ROOT, *, path: Path | None = None):
+    return load_json(load_dataset_paths(root).wave_test_seeds if path is None else path)
 
 
-def load_wave_elevation(root=ROOT):
-    return load_json(Path(root) / "data/literature/wave_elevation.json")
+def load_wave_elevation(root=ROOT, *, path: Path | None = None):
+    return load_json(load_dataset_paths(root).wave_elevation if path is None else path)
 
 
-def load_deck_motion(root=ROOT):
+def load_deck_motion(root=ROOT, *, path: Path | None = None):
     """Return the archived schema in its original units, with angles in degrees."""
-    return load_json(Path(root) / "data/simulation_v1/deck_motion.json")
+    return load_json(load_dataset_paths(root).deck_motion if path is None else path)
 
 
-def load_civil_motion_observations(root=ROOT):
-    return load_json(Path(root) / "data/literature/civil_motion_observations.json")
+def load_civil_motion_observations(root=ROOT, *, path: Path | None = None):
+    return load_json(load_dataset_paths(root).civil_motion_observations if path is None else path)
 
 
 def motion_samples_si(samples, columns):

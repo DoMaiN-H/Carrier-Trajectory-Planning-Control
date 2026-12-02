@@ -35,9 +35,13 @@
       }
     },
     "V2": {
+      "tire_and_contact": {"mu_nominal": 10.0, "front_drive_share": 0.0, "front_brake_share": 0.0},
       "purpose": "摇摆甲板横摆稳定性与侧向动力学复核（保留直升机参数来源链）",
       "sources": ["qi2020", "qi2024"],
       "tractor": {
+        "track_width_m": 2.0,
+        "inertia_ratios_ix_iy_of_iz": [0.3, 0.8],
+        "roll_stiffness_front_share": 0.5,
         "mass_kg": 1000.0,
         "a_m": 0.576,
         "b_m": 1.153,
@@ -47,6 +51,8 @@
         "Iz_kg_m2": 385.09
       },
       "aircraft": {
+        "inertia_body_kg_m2": [35000.0, 220000.0, 240000.0],
+        "main_gear_track_width_m": 4.0,
         "mass_kg": 25000.0,
         "a_A_m": 9.90,
         "b_A_m": 1.10,
@@ -55,6 +61,8 @@
         "main_axle_cornering_stiffness_N_per_rad": 551272.0
       },
       "tire_formula": {
+        "slope_N_per_rad_per_N": 7.3741,
+        "intercept_N_per_rad": -2302.0,
         "tractor_axle_C_alpha_expr": "2 * (7.3741 * N_axle - 2302.0)"
       }
     },
@@ -88,6 +96,7 @@
         }
       },
       "aircraft": {
+        "disc_cover_slices_m": [[6.0, -5.0, 10.3, 5.0], [2.0, -5.0, 6.0, 5.0], [0.4, -5.0, 2.0, 5.0], [-1.0, 0.0, 0.4, 5.0], [-1.0, -5.0, 0.4, 0.0], [-2.3, 0.0, -1.0, 5.0], [-2.3, -5.0, -1.0, 0.0], [-3.6, 0.0, -2.3, 5.0], [-3.6, -5.0, -2.3, 0.0], [-5.6, -5.0, -3.6, 5.0], [-8.2, 0.0, -5.6, 5.0], [-8.2, -5.0, -5.6, 0.0]],
         "mass_kg": 15119.3,
         "mass_sensitivity_kg": [20000.0],
         "inertia_body_kg_m2": [31183.8, 205125.8, 230414.5],
@@ -122,6 +131,16 @@
     }
   },
   "predictor": {
+    "hd_skill_ratio": 0.95,
+    "max_horizon_steps": 32,
+    "fast_var_lag_candidates": [12, 24],
+    "fast_ridge_alpha_candidates": [0.01, 0.1, 1.0],
+    "fast_kelm_C_candidates": [10.0],
+    "fast_kelm_gamma_candidates": [0.02],
+    "validation_stride": 4,
+    "fast_validation_stride": 12,
+    "kelm_max_samples": 400,
+    "fast_kelm_max_samples": 160,
     "primary_model": "direct_multistep_ridge_var",
     "recursive_var_ablation": true,
     "dt_sample_s": 0.25,
@@ -161,6 +180,12 @@
     "max_load_fixed_point_iters": 12
   },
   "planner_hybrid_astar": {
+    "max_expansions": 2000,
+    "sample_dt_s": 0.5,
+    "corridor_step_m": 8.0,
+    "goal_position_tol_m": 0.35,
+    "goal_angle_tol_deg": 6.0,
+    "steering_fractions": [-1.0, -0.5, 0.0, 0.5, 1.0],
     "bucket_resolution": {
       "dx_m": 0.5,
       "dy_m": 0.5,
@@ -188,12 +213,13 @@
       "d_safe_solid_m": 0.80,
       "d_edge_wheel_m": 0.80,
       "self_overlap_check_mode": "articulation_angle_bound_only",
-      "collision_acceleration": "sdf_8disc_cover_plus_exact_shapely_sweep"
+      "collision_acceleration": "sdf_14disc_cover_plus_exact_shapely_sweep"
     },
     "decomposition_mode": "homotopy_hybrid_astar_plus_st_dp_with_wait",
     "analytic_goal_capture_radius_m": 12.0,
     "T_max_s": 240.0,
     "cost": {
+      "w_D_default": 1.0,
       "L0_m": 100.0,
       "T0_s": 100.0,
       "w_L": 1.0,
@@ -202,7 +228,37 @@
       "w_D_candidates": [0.0, 0.5, 1.0, 2.0, 5.0]
     }
   },
+  "stage2_nlp": {
+    "state_scales": [
+      0.5,
+      0.5,
+      0.08,
+      0.15,
+      0.5,
+      0.2,
+      0.1,
+      0.1
+    ],
+    "w_u_dev": 0.05,
+    "w_du": 0.1,
+    "w_terminal": 20.0,
+    "capture_speed_margin": 0.95,
+    "ipopt_bound_relax_factor": 1e-08,
+    "ipopt_constr_viol_tol": 1e-07,
+    "ipopt_acceptable_tol": 0.0001,
+    "ipopt_acceptable_constr_viol_tol": 1e-06,
+    "ipopt_acceptable_iter": 5,
+    "collocation_residual_tol": 1e-06,
+    "constraint_check_tol": 1e-07,
+    "F_d_max_N": 40000.0,
+    "box_expand_step_m": 0.05,
+    "max_box_half_width_m": 6.0,
+    "default_sdf_resolution_m": 0.25,
+    "ipopt_max_iter": 200,
+    "ipopt_tol": 1e-06
+  },
   "tracker_and_baselines": {
+    "C0_mean": {"mean_decay_s": 1.0},
     "track_a_groups": [
       "P_flat+C0_mean",
       "P0+C0_mean",
@@ -216,6 +272,12 @@
     "track_b_ladder": ["C_kin", "C0_zoh", "C0_mean", "C1", "C_oracle"],
     "track_b_frozen_reference_source": "P_flat_stage2_corridor_nlp_primary_with_P1_crosscheck",
     "nmpc": {
+      "F_d_max_N": 40000.0,
+      "terminal_pose_weight_scale": 5.0,
+      "ipopt_max_iter": 80,
+      "ipopt_tol": 0.0001,
+      "step_timeout_s": 2.0,
+      "hold_brake_gain_N_per_m_s": 8000.0,
       "solver": "casadi_ipopt",
       "discretization": "radau_iia_2pt_collocation",
       "wheel_load_symbolic_formulation": "unrolled_2step_fixed_point_codegen",
@@ -248,6 +310,9 @@
       "U_diag_initial": [0.5, 2.0]
     },
     "C_kin_sun2024": {
+      "F_d_max_N": 40000.0,
+      "reverse_lq_Q_y": 1.0,
+      "reverse_lq_Q_psi": 2.0,
       "source": "sun2024",
       "forward_pure_pursuit_lookahead_m": 6.0,
       "reverse_lq_Q_beta": 10.0,
@@ -289,5 +354,33 @@
       "轨迹跟踪误差对比图",
       "控制效果响应图"
     ]
+  },
+  "pilot_step0": {
+    "v2": {
+      "frame_origin_m": [0.0, 0.0, -20.0],
+      "sea_states": [4, 5, 6],
+      "steps": 400,
+      "speed_m_s": 1.0
+    },
+    "scan": {
+      "sea_state": 5,
+      "corridor_step_m": 12.0
+    },
+    "figure": {
+      "figsize_in": [7.09, 5.2],
+      "dpi": 300
+    }
+  },
+  "experiment_presets": {
+    "smoke_sea_state": 5,
+    "s3_smoke_sea_state": 4,
+    "s3_sea_states": [4, 5],
+    "sensitivity_z_deck_m": 0.0,
+    "figure_wave_dt_s": 0.1,
+    "figure_snapshot_source": "P_flat",
+    "r2_scan": {
+      "sea_states": [4, 5, 6],
+      "w_D_grid": [0.0, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0]
+    }
   }
 }

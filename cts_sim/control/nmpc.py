@@ -8,13 +8,13 @@ import casadi as ca
 import numpy as np
 from scipy.linalg import solve_discrete_are
 
-from ..dynamics.kinematics import generalized_to_independent, independent_to_generalized
+from ..dynamics.kinematics import generalized_to_independent, independent_to_generalized, terminal_errors
 from ..dynamics.plant import Plant, PlantState
 from ..environment.wave_deck import DeckState
 from ..prediction.predictors import ConditionalDeckDistribution
 from .baselines import CKinConfig, KinematicBaselineController
-from .symbolic_model import IPOPT_QUIET, RADAU_NODES, SymbolicVehicleModel, _RadauTranscription
-from .symbolic_model import body_projected_error_8d
+from ..dynamics.symbolic import IPOPT_QUIET, RADAU_NODES, SymbolicVehicleModel, _RadauTranscription
+from ..dynamics.symbolic import body_projected_error_8d
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,8 @@ class NMPCConfig:
     step_timeout_s: float = 2.
     position_tol_m: float = 0.5
     heading_tol_deg: float = 1.
+    hold_brake_gain: float = 8000.0
+    mean_decay_s: float = 1.0
 
     def __post_init__(self):
         groups = (self.state_error_scales, self.input_scales, self.Q_diag, self.Su_diag,
@@ -49,7 +51,8 @@ class NMPCConfig:
         positive = (self.Ts, self.w_sigma, self.v_ctrl_min, self.epsilon_decay_margin,
                     self.F_d_max, self.delta_max, self.delta_rate_max, self.beta_max,
                     self.terminal_pose_weight_scale, self.ipopt_tol, self.step_timeout_s,
-                    self.position_tol_m, self.heading_tol_deg, *self.state_error_scales,
+                    self.position_tol_m, self.heading_tol_deg, self.hold_brake_gain, self.mean_decay_s,
+                    *self.state_error_scales,
                     *self.input_scales, *self.Q_diag, *self.Su_diag)
         if (not np.isfinite((*positive, *self.R_diag, *self.U_diag)).all() or min(positive) <= 0
                 or min(*self.R_diag, *self.U_diag) < 0
@@ -335,7 +338,7 @@ class ImplicitRadauNMPC:
         result = []
         for i, (command, step) in enumerate(zip(inputs, dt)):
             d1, d2 = preview[2*i:2*i+2]
-            stages = self.model._solve_stages(x, command, d1, d2, step)
+            stages = self.model.solve_stages(x, command, d1, d2, step)
             required = []
             for state, deck in zip(stages.reshape(2, 8), (d1, d2)):
                 _, loads, _, forces = self.model.rhs_fn(state, command, deck)
@@ -361,7 +364,7 @@ class ImplicitRadauNMPC:
             rate = cfg.delta_rate_max * dt
             steering = np.clip(ref.u[k, 1], max(-cfg.delta_max, previous_u[1] - rate),
                                min(cfg.delta_max, previous_u[1] + rate))
-            command = np.array((np.clip(-8000 * x[4], -cfg.F_d_max, cfg.F_d_max), steering))
+            command = np.array((np.clip(-cfg.hold_brake_gain * x[4], -cfg.F_d_max, cfg.F_d_max), steering))
             predicted = np.r_[x[:4], np.zeros(4)]
             return _ControlStep(command, True, 0., 0., perf_counter() - started, False, False,
                                 self._next_augmented_error(predicted, command, k))
@@ -425,9 +428,9 @@ class ImplicitRadauNMPC:
             rate = cfg.delta_rate_max * dt[0]
             steer = np.clip(previous_u[1], -cfg.delta_max, cfg.delta_max)
             steer = np.clip(commands[0, 1], max(-cfg.delta_max, steer-rate), min(cfg.delta_max, steer+rate))
-            command = np.array((np.clip(-8000*x[4], -cfg.F_d_max, cfg.F_d_max), steer))
+            command = np.array((np.clip(-cfg.hold_brake_gain * x[4], -cfg.F_d_max, cfg.F_d_max), steer))
             try:
-                predicted = self.model._solve_stages(x, command, *preview[:2], dt[0])[8:]
+                predicted = self.model.solve_stages(x, command, *preview[:2], dt[0])[8:]
             except RuntimeError:
                 predicted = x
             slack, cost = 0., 0.
@@ -488,7 +491,7 @@ class TrackingResult:
 
 def run_closed_loop_tracking(plant, scene, footprints, snapshot, deck_motion, mode=ControllerMode.C1, *,
                              config=NMPCConfig(), ckin_config=CKinConfig(), predictor=None, H_d=None,
-                             history_dt=0.25, history_window_s=120., mean_decay_s=1.,
+                             history_dt=0.25, history_window_s=120., mean_decay_s=None,
                              initial_state=None, symbolic_model=None, certificate=None):
     """Replay a frozen snapshot at its prescribed times using the numerical Plant.
 
@@ -498,12 +501,12 @@ def run_closed_loop_tracking(plant, scene, footprints, snapshot, deck_motion, mo
     is available. A verified fallback records its feasible objective.
     Delta V is recorded for consecutive optimized steps in the same phase.
     """
-    from ..planning.stage2_nlp import Stage2Config, _terminal_errors
-
     if not isinstance(plant, Plant):
         plant = Plant(plant)
     mode = ControllerMode(mode)
     cfg, ref = config, snapshot
+    if mean_decay_s is None:
+        mean_decay_s = cfg.mean_decay_s
     if not ref.success:
         raise ValueError("Tracking requires a successful reference")
     if not np.isclose(cfg.Ts, ref.Ts, rtol=0., atol=1e-12):
@@ -547,7 +550,7 @@ def run_closed_loop_tracking(plant, scene, footprints, snapshot, deck_motion, mo
             command, hold = controller.command(x8[k], k, previous_u)
             elapsed[k] = perf_counter() - started
             try:
-                prediction = model._solve_stages(x8[k], command, np.zeros(9), np.zeros(9), dt)[8:]
+                prediction = model.solve_stages(x8[k], command, np.zeros(9), np.zeros(9), dt)[8:]
             except RuntimeError:
                 prediction = x8[k]
             if hold:
@@ -609,11 +612,10 @@ def run_closed_loop_tracking(plant, scene, footprints, snapshot, deck_motion, mo
     flags.append(())
     actual_error = body_projected_error_8d(x8, ref.x8)
     target = ref.x8[-1] if ref.terminal_target is None else ref.terminal_target
-    terminal_p, terminal_psi = _terminal_errors(x8[-1], target, geometry)
+    terminal_p, terminal_psi = terminal_errors(x8[-1], target, geometry)
     terminal_passed = terminal_p <= cfg.position_tol_m and terminal_psi <= np.deg2rad(cfg.heading_tol_deg)
-    audit_config = Stage2Config(d_safe=ref.d_safe, d_edge=ref.d_edge)
-    audit, _ = footprints._check_path(scene, None, np.asarray(all_substeps)[:, :4], audit_config, plant.config,
-                                     exact=True)
+    audit = footprints.check_path(scene, None, np.asarray(all_substeps)[:, :4],
+                                  d_safe=ref.d_safe, d_edge=ref.d_edge, plant=plant.config, exact=True)
     categories = ((audit.solid_collision, "SOLID_CLEARANCE"), (audit.deck_violation, "DECK_BOUNDARY"),
                   (offload_events > 0, "OFFLOAD"), (hold_failed, "STATIC_HOLD"),
                   (failed.any(), "SOLVER_FAILURE"), (not terminal_passed, "TERMINAL_POSE"))

@@ -5,7 +5,7 @@ from typing import Iterable
 
 import numpy as np
 
-from ..config import SeaState
+from ..config import DirTransferConfig, SeaState, UniTransferConfig, load_wave_protocol
 
 
 CHANNELS = frozenset(("heave", "roll", "pitch"))
@@ -69,6 +69,14 @@ class DeckMotionTrajectory:
         object.__setattr__(self, "_omega", _immutable(omega))
         object.__setattr__(self, "_derivatives", _immutable(derivatives))
         object.__setattr__(self, "_table", _immutable(self._fft_grid(count, derivatives)))
+
+    @property
+    def omega(self):
+        return self._omega
+
+    @property
+    def derivatives(self):
+        return self._derivatives
 
     @staticmethod
     def _fft_grid(count, derivatives):
@@ -136,8 +144,8 @@ def _grid_size(period, step):
     return count
 
 
-def _synthesis(sea, seed, period):
-    n = _grid_size(period, 0.25) // 2 - 1
+def _synthesis(sea, seed, period, dt_s):
+    n = _grid_size(period, dt_s) // 2 - 1
     dw = 2 * np.pi / period
     omega = dw * np.arange(1, n + 1)
     rng = np.random.Generator(np.random.PCG64(seed))
@@ -146,33 +154,38 @@ def _synthesis(sea, seed, period):
     return rng, omega, amplitude_squared, np.exp(1j * phase)
 
 
-def M_uni(sea: SeaState, seed: int, *, active_channels: Iterable[str] = CHANNELS):
-    period = 600.0
-    _, omega, power, phase = _synthesis(sea, seed, period)
+def M_uni(sea: SeaState, seed: int, *, active_channels: Iterable[str] = CHANNELS,
+          protocol: UniTransferConfig | None = None):
+    protocol = load_wave_protocol().uni if protocol is None else protocol
+    period = protocol.period_s
+    _, omega, power, phase = _synthesis(sea, seed, period, protocol.dt_s)
     eta = np.sqrt(power) * phase
     s = 1j * omega
     return DeckMotionTrajectory(period, np.column_stack((
         eta,
-        eta * 0.75 / (1 + 0.9 * s)**2,
-        eta * np.deg2rad(3.0) * (1.4 * s) / (1 + 1.4 * s)**3,
-        eta * np.deg2rad(1.5) * s / (1 + s)**3,
+        eta * protocol.heave_K / (1 + protocol.heave_tau_s * s)**2,
+        eta * np.deg2rad(protocol.roll_K_deg_per_m) * (protocol.roll_tau_s * s) / (1 + protocol.roll_tau_s * s)**3,
+        eta * np.deg2rad(protocol.pitch_K_deg_per_m) * (protocol.pitch_tau_s * s) / (1 + protocol.pitch_tau_s * s)**3,
     )), frozenset(active_channels))
 
 
-def M_dir(sea: SeaState, seed: int, chi: float, *, active_channels: Iterable[str] = CHANNELS):
+def M_dir(sea: SeaState, seed: int, chi: float, *, active_channels: Iterable[str] = CHANNELS,
+          protocol: DirTransferConfig | None = None):
     """Synthesize directional motion with encounter angle chi in radians."""
     if not np.isfinite(chi):
         raise ValueError("Encounter angle must be finite")
-    period = 900.0
-    rng, omega, power, phase = _synthesis(sea, seed, period)
+    protocol = load_wave_protocol().dir if protocol is None else protocol
+    period = protocol.period_s
+    rng, omega, power, phase = _synthesis(sea, seed, period, protocol.dt_s)
     eta = np.sqrt(power * rng.exponential(1.0, len(omega))) * phase
-    direction = chi + rng.normal(0.0, np.deg2rad(22), len(omega))
+    direction = chi + rng.normal(0.0, np.deg2rad(protocol.directional_spread_std_deg), len(omega))
     s = 1j * omega
-    ratio = omega / 0.55
+    ratio = omega / protocol.roll_omega_r_rad_s
     return DeckMotionTrajectory(period, np.column_stack((
         eta,
-        eta * 0.75 / (1 + 0.95 * s)**2,
-        eta * (-1j * np.sin(direction)) * np.deg2rad(1.65) * ratio
-        / ((1 - ratio**2 + 0.36j * ratio) * (1 + 0.8 * s)),
-        eta * (-s * np.cos(direction)) * np.deg2rad(1.95) * 1.05 / (1 + 1.05 * s)**3,
+        eta * protocol.heave_K / (1 + protocol.heave_tau_z_s * s)**2,
+        eta * (-1j * np.sin(direction)) * np.deg2rad(protocol.roll_K_phi_deg) * ratio
+        / ((1 - ratio**2 + (2j * protocol.roll_zeta_r) * ratio) * (1 + protocol.roll_tau_roll_lp_s * s)),
+        eta * (-s * np.cos(direction)) * np.deg2rad(protocol.pitch_K_theta_deg) * protocol.pitch_tau_theta_s
+        / (1 + protocol.pitch_tau_theta_s * s)**3,
     )), frozenset(active_channels))

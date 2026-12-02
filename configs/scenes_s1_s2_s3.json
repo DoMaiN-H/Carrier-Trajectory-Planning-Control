@@ -1,6 +1,12 @@
 {
   "title": "场景几何边界、起终点位姿与事件触发重规划检查点定义（S1 / S2 / S3）",
   "version": "3.0",
+  "default_occupied_stations": ["P01", "P02", "P04", "P06", "P08", "P09", "P10", "P12", "P14", "P16", "S02", "S05"],
+  "default_full_deck_environment_path": "data/Carrier_Environment.json",
+  "default_full_deck_stations_path": "data/甲板功能站位位姿参数.json",
+  "default_full_deck_oscillation_reference_O_m": [166.4, 39.0, -20.0],
+  "default_full_deck_sdf_resolution_m": 0.15,
+  "corridors_path": "configs/corridors_frozen.json",
   "primary_real_deck_scenes": ["M1_T03_P07", "M2_P07_T04", "M3_P05_S03", "M4_P15_P13"],
   "benchmark_scenes": ["S1", "S2"],
   "units": "m_and_deg",
@@ -30,6 +36,10 @@
   },
   "scenes": {
     "S1": {
+      "title_zh": "双通道浪向反转基准",
+      "title_en": "Dual-Corridor Heading-Reversal Benchmark",
+      "sdf_resolution_m": 0.1,
+      "scene_kind": "benchmark",
       "name": "对称中轴双通道浪向反转选路与换向倒车入槽（主测问题 1 与 3）",
       "deck_outer_boundary_m": [[0.0, 0.0], [220.0, 0.0], [220.0, 80.0], [0.0, 80.0]],
       "solid_obstacles_m": [
@@ -82,6 +92,10 @@
       }
     },
     "S2": {
+      "title_zh": "定线调速与等待基准",
+      "title_en": "Fixed-Route Speed and Waiting Benchmark",
+      "sdf_resolution_m": 0.1,
+      "scene_kind": "benchmark",
       "name": "单通道定线调速与等待权衡（主测问题 2 与 3）",
       "deck_outer_boundary_m": [[0.0, 0.0], [220.0, 0.0], [220.0, 80.0], [0.0, 80.0]],
       "solid_obstacles_m": [
@@ -118,6 +132,11 @@
       }
     },
     "S3": {
+      "x_gate_m": 120.0,
+      "title_zh": "T03→P07 全甲板调运展示",
+      "title_en": "T03→P07 Full-Deck Demonstration",
+      "sdf_resolution_m": 0.15,
+      "scene_kind": "full_deck",
       "name": "CVN-78 全甲板真实站位跨区调运展示案例（T03 -> P07）",
       "environment_path": "data/Carrier_Environment.json",
       "stations_path": "data/甲板功能站位位姿参数.json",
@@ -143,6 +162,10 @@
       "excluded_self_stations": ["T03", "P07"]
     },
     "M1_T03_P07": {
+      "title_zh": "T03→P07 跨甲板双通道归位",
+      "title_en": "T03→P07 Dual-Corridor Return",
+      "sdf_resolution_m": 0.15,
+      "scene_kind": "full_deck",
       "name": "跨甲板双通道归位",
       "environment_path": "data/Carrier_Environment.json",
       "stations_path": "data/甲板功能站位位姿参数.json",
@@ -170,6 +193,10 @@
       "excluded_self_stations": ["T03", "P07"]
     },
     "M2_P07_T04": {
+      "title_zh": "P07→T04 紧急出动布列",
+      "title_en": "P07→T04 Launch Positioning",
+      "sdf_resolution_m": 0.15,
+      "scene_kind": "full_deck",
       "name": "紧急出动布列",
       "environment_path": "data/Carrier_Environment.json",
       "stations_path": "data/甲板功能站位位姿参数.json",
@@ -197,6 +224,10 @@
       "excluded_self_stations": ["P07", "T04"]
     },
     "M3_P05_S03": {
+      "title_zh": "P05→S03 进保障位转运",
+      "title_en": "P05→S03 Support Transfer",
+      "sdf_resolution_m": 0.15,
+      "scene_kind": "full_deck",
       "name": "进保障位转运",
       "environment_path": "data/Carrier_Environment.json",
       "stations_path": "data/甲板功能站位位姿参数.json",
@@ -224,6 +255,10 @@
       "excluded_self_stations": ["P05", "S03"]
     },
     "M4_P15_P13": {
+      "title_zh": "P15→P13 停机位斜向调位",
+      "title_en": "P15→P13 Parking Reallocation",
+      "sdf_resolution_m": 0.15,
+      "scene_kind": "full_deck",
       "name": "停机位斜向调位",
       "environment_path": "data/Carrier_Environment.json",
       "stations_path": "data/甲板功能站位位姿参数.json",
@@ -250,5 +285,17 @@
       "occupied_static_aircraft_stations": ["P01", "P02", "P04", "P06", "P08", "P09", "P10", "P12", "P14", "P16", "S02", "S05"],
       "excluded_self_stations": ["P15", "P13"]
     }
+  },
+  "pilot_step0": {
+    "audit_scene_ids": [
+      "S1",
+      "S2",
+      "S3"
+    ],
+    "sdf_resolution_m": 0.5,
+    "s1_symmetric_poses_m_deg": [
+      [64.0, 64.0, 180.0, 0.0],
+      [64.0, 16.0, 180.0, 0.0]
+    ]
   }
 }

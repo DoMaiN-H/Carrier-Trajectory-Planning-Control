@@ -6,7 +6,7 @@ import numpy as np
 from scipy.linalg import expm, solve_discrete_are
 
 from ..dynamics.kinematics import heading, left, reconstruct_pose
-from .symbolic_model import body_projected_error_8d
+from ..dynamics.symbolic import body_projected_error_8d
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,8 @@ class CKinConfig:
     F_d_max: float = 40000.0
     delta_max: float = np.deg2rad(35)
     delta_rate_max: float = np.deg2rad(20)
+    reverse_lq_Q_y: float = 1.0
+    reverse_lq_Q_psi: float = 2.0
 
 
 class KinematicBaselineController:
@@ -71,7 +73,7 @@ class KinematicBaselineController:
         generator[:3, :3], generator[:3, 3] = a, b
         discrete = expm(dt * generator)
         ad, bd = discrete[:3, :3], discrete[:3, 3:]
-        q, r = np.diag((1., 2., cfg.reverse_lq_Q_beta)), np.array([[cfg.reverse_lq_R_delta]])
+        q, r = np.diag((cfg.reverse_lq_Q_y, cfg.reverse_lq_Q_psi, cfg.reverse_lq_Q_beta)), np.array([[cfg.reverse_lq_R_delta]])
         try:
             p = solve_discrete_are(ad, bd, q, r)
             gain = np.linalg.solve(r + bd.T @ p @ bd, bd.T @ p @ ad).ravel()

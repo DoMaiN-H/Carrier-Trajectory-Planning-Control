@@ -10,7 +10,7 @@ from ..dynamics.inverse_dynamics import evaluate_inverse_dynamics_batch
 from ..dynamics.kinematics import generalized_reference
 from ..environment.frames import SurfaceFrame
 from ..prediction import ConditionalDeckDistribution, sigma_points_gaussian
-from ..prediction.predictors import _samples
+from ..prediction.predictors import normalize_samples
 
 
 class RiskMode(str, Enum):
@@ -70,7 +70,10 @@ class AdhesionRiskEvaluator:
     """
 
     def __init__(self, config, frame=SurfaceFrame(), mode=RiskMode.P_flat, history_samples=None,
-                 predictor=None, H_d=0., *, dt=0.25, t_c=0., trajectory=None, kappa=2.0, transition_s=None):
+                 predictor=None, H_d=0., *, dt=0.25, t_c=0., trajectory=None, kappa=2.0, transition_s=None, quantile=0.90):
+        if not np.isfinite(quantile) or not 0 < quantile < 1:
+            raise ValueError("Risk quantile must lie strictly between zero and one")
+        self.quantile = quantile
         self.config, self.frame, self.mode = config, frame, RiskMode(mode)
         if not np.isfinite([dt, t_c, H_d, kappa]).all() or dt <= 0 or min(H_d, kappa) < 0:
             raise ValueError("Invalid sampling interval, checkpoint, horizon or sigma-point weight")
@@ -85,7 +88,7 @@ class AdhesionRiskEvaluator:
             self.trajectory = trajectory
             self.plateau_s = np.inf
         if self.mode in (RiskMode.P0, RiskMode.P_env, RiskMode.P1):
-            history = _samples(history_samples)
+            history = normalize_samples(history_samples)
             if history.shape[1] != 9:
                 raise ValueError("Inverse dynamics requires history in the nine DeckState channels")
             self.last = history[-1].copy()
@@ -147,7 +150,7 @@ class AdhesionRiskEvaluator:
         offsets = finite - finite[..., :1]
         mean_offset = offsets @ weights
         variance = (offsets - mean_offset[..., None])**2 @ weights
-        q90 = finite[..., 0] + mean_offset + ndtri(0.90) * np.sqrt(variance)
+        q90 = finite[..., 0] + mean_offset + ndtri(self.quantile) * np.sqrt(variance)
         return AdhesionRisk(np.where(bad, np.inf, q90), load)
 
     def evaluate(self, tau, q, qd, qdd, delta):
@@ -165,7 +168,10 @@ class AdhesionRiskEvaluator:
         points, weights = self._reduce_points(*sigma_points_gaussian(mean, cov, self.kappa))
         return self._quantile(q, qd, qdd, delta, points, weights)
 
-    def evaluate_mc_quantile(self, tau, q, qd, qdd, delta, *, n_samples=8192, seed=0):
+    def evaluate_mc_quantile(self, tau, q, qd, qdd, delta, *, n_samples=8192, seed=0, quantile=None):
+        quantile = self.quantile if quantile is None else quantile
+        if not np.isfinite(quantile) or not 0 < quantile < 1:
+            raise ValueError("Risk quantile must lie strictly between zero and one")
         """Sample the actual adhesion-demand quantile under the same Gaussian moments."""
         if n_samples < 1:
             raise ValueError("Monte Carlo requires at least one sample")
@@ -175,7 +181,7 @@ class AdhesionRiskEvaluator:
         normal = np.random.default_rng(seed).standard_normal((*mean.shape[:-1], n_samples, 9))
         points = mean[..., None, :] + normal @ factor.swapaxes(-1, -2)
         rho, _ = self._inverse(q, qd, qdd, delta, points)
-        return np.quantile(rho, 0.90, axis=-1, method="inverted_cdf")
+        return np.quantile(rho, quantile, axis=-1, method="inverted_cdf")
 
     def build_spatial_cache(self, x, y, psi_A, *, beta=0., tau=None, batch_size=512):
         """Build a checkpoint static-hold grid in vectorized batches.

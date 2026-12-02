@@ -8,10 +8,10 @@ import casadi as ca
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
-from ..control.symbolic_model import IPOPT_QUIET, RADAU_NODES, SymbolicVehicleModel, _RadauTranscription
-from ..control.symbolic_model import body_projected_error_8d
+from ..dynamics.symbolic import IPOPT_QUIET, RADAU_NODES, SymbolicVehicleModel, _RadauTranscription
+from ..dynamics.symbolic import body_projected_error_8d
 from ..dynamics.inverse_dynamics import solve_static_hold
-from ..dynamics.kinematics import generalized_to_independent, independent_to_generalized, reconstruct_pose
+from ..dynamics.kinematics import generalized_to_independent, independent_to_generalized, reconstruct_pose, terminal_errors
 from ..dynamics.plant import wheel_contacts
 from ..environment.frames import SurfaceFrame
 from ..environment.wave_deck import DeckState
@@ -36,14 +36,35 @@ class Stage2Config:
     box_expand_step: float = 0.25
     max_box_half_width: float = 6.0
     ipopt_max_iter: int = 200
-    ipopt_tol: float = 1e-5
+    ipopt_tol: float = 1e-6
+    default_sdf_resolution: float = 0.25
+    state_scales: tuple[float, ...] = (0.5, 0.5, 0.08, 0.15, 0.5, 0.2, 0.1, 0.1)
+    w_u_dev: float = 0.05
+    w_du: float = 0.1
+    w_terminal: float = 20.0
+    position_tol_m: float = 0.5
+    heading_tol_deg: float = 1.0
+    capture_speed_margin: float = 0.95
+    ipopt_bound_relax_factor: float = 1e-08
+    ipopt_constr_viol_tol: float = 1e-07
+    ipopt_acceptable_tol: float = 0.0001
+    ipopt_acceptable_constr_viol_tol: float = 1e-06
+    ipopt_acceptable_iter: int = 5
+    collocation_residual_tol: float = 1e-06
+    constraint_check_tol: float = 1e-07
 
     def __post_init__(self):
         positive = (self.Ts, self.w_sigma, self.F_d_max, self.delta_max, self.delta_rate_max,
-                    self.beta_max, self.box_expand_step, self.max_box_half_width, self.ipopt_tol)
-        if (not np.isfinite((*positive, self.d_safe, self.d_edge)).all() or min(positive) <= 0
-                or min(self.d_safe, self.d_edge) < 0 or self.delta_max >= np.pi/2
-                or self.ipopt_max_iter < 1):
+                    self.beta_max, self.box_expand_step, self.max_box_half_width, self.ipopt_tol,
+                    self.default_sdf_resolution, self.position_tol_m, self.heading_tol_deg,
+                    self.capture_speed_margin, self.ipopt_constr_viol_tol, self.ipopt_acceptable_tol,
+                    self.ipopt_acceptable_constr_viol_tol, self.collocation_residual_tol,
+                    self.constraint_check_tol, *self.state_scales)
+        nonnegative = (self.d_safe, self.d_edge, self.w_u_dev, self.w_du, self.w_terminal,
+                       self.ipopt_bound_relax_factor)
+        if (not np.isfinite((*positive, *nonnegative)).all() or min(positive) <= 0 or min(nonnegative) < 0
+                or self.delta_max >= np.pi/2 or self.capture_speed_margin > 1
+                or len(self.state_scales) != 8 or self.ipopt_max_iter < 1 or self.ipopt_acceptable_iter < 0):
             raise ValueError("Invalid corridor discretization, bounds, or solver settings")
 
 
@@ -111,8 +132,8 @@ def _expand_boxes(sdf, centers, radius, layer, config):
 def _disc_centers(states, footprints, plant):
     pose = reconstruct_pose(states, plant.geometry)
     return np.concatenate((
-        footprints._disc_coords(footprints.trailer_discs, pose.p_M, states[:, 2]),
-        footprints._disc_coords(footprints.tractor_discs, pose.p_H, pose.psi_T),
+        footprints.disc_coords(footprints.trailer_discs, pose.p_M, states[:, 2]),
+        footprints.disc_coords(footprints.tractor_discs, pose.p_H, pose.psi_T),
     ), axis=1)
 
 
@@ -143,6 +164,10 @@ class _Segment:
     start: int
     stop: int
     phase: str
+
+
+# Preserve the original serialized type name in existing trace archives.
+ReferenceSegment = _Segment
 
 
 @dataclass(frozen=True, eq=False)
@@ -214,10 +239,7 @@ def _phase_grid(plan, Ts):
     return np.asarray(time), tuple(segments), roots
 
 
-def _terminal_errors(state, target, geometry):
-    pose = reconstruct_pose(np.stack((state, target)), geometry)
-    angle = state[2] - target[2]
-    return float(np.linalg.norm(pose.p_E[0] - pose.p_E[1])), float(abs(np.arctan2(np.sin(angle), np.cos(angle))))
+_terminal_errors = terminal_errors
 
 
 def _mapped_state_error(states, references, scales):
@@ -232,7 +254,7 @@ class Stage2CorridorNLP:
     def __init__(self, scene, plant, footprints, config=Stage2Config(), *, sdf=None,
                  frame=SurfaceFrame(), symbolic_model=None):
         self.scene, self.plant, self.footprints, self.config = scene, plant, footprints, config
-        self.sdf = scene.sdf(0.25) if sdf is None else sdf
+        self.sdf = scene.sdf(config.default_sdf_resolution) if sdf is None else sdf
         self.model = SymbolicVehicleModel(plant, frame) if symbolic_model is None else symbolic_model
         if self.model.config != plant:
             raise ValueError("Stage-2 and symbolic dynamics must use the same PlantConfig")
@@ -241,14 +263,14 @@ class Stage2CorridorNLP:
         cfg, n = self.config, len(dt)
         problem = _RadauTranscription(self.model, self.footprints, cfg, n, ca.DM(seed[0]),
                                       previous_steer, ca.DM(dk.T), dt)
-        state_scale = (0.5, 0.5, 0.08, 0.15, 0.5, 0.2, 0.1, 0.1)
+        state_scale = cfg.state_scales
         error = _mapped_state_error(problem.B, ca.DM(seed[1:].T), state_scale)
         input_scale = ca.DM(problem.input_scale)
         du = (problem.U - ca.DM(u0.T)) / ca.repmat(input_scale, 1, n)
-        cost = ca.sumsqr(error) + 0.05 * ca.sumsqr(du) + cfg.w_sigma * ca.sumsqr(problem.S)
+        cost = ca.sumsqr(error) + cfg.w_u_dev * ca.sumsqr(du) + cfg.w_sigma * ca.sumsqr(problem.S)
         if n > 1:
             increment = (problem.U[:, 1:] - problem.U[:, :-1]) / ca.repmat(input_scale, 1, n-1)
-            cost += 0.1 * ca.sumsqr(increment)
+            cost += cfg.w_du * ca.sumsqr(increment)
         lb, ub = problem.decision_bounds(direction)
         # At a tilted-deck reversal, allow lateral slip and yaw rates while
         # enforcing the longitudinal target. The corridor bounds allow pose adjustment.
@@ -278,15 +300,15 @@ class Stage2CorridorNLP:
         if capture:
             problem.constraints.append(self.model.axle_speeds_squared_symbolic(end))
             g_low = np.r_[g_low, np.full(3, -np.inf)]
-            g_high = np.r_[g_high, np.full(3, (0.95*self.plant.hold_enter)**2)]
+            g_high = np.r_[g_high, np.full(3, (cfg.capture_speed_margin * self.plant.hold_enter)**2)]
             extra_constraints += 3
-        cost += 20 * ca.sumsqr(terminal_error)
+        cost += cfg.w_terminal * ca.sumsqr(terminal_error)
         initial = np.column_stack((node_seed.reshape(n, 16), u0 / problem.input_scale, np.zeros((n, 6))))
         solver = ca.nlpsol("stage2_segment", "ipopt", problem.problem(cost), {
             **IPOPT_QUIET, "ipopt.max_iter": cfg.ipopt_max_iter,
-            "ipopt.tol": min(cfg.ipopt_tol, 1e-6), "ipopt.bound_relax_factor": 1e-8,
-            "ipopt.constr_viol_tol": 1e-7, "ipopt.acceptable_tol": 1e-4,
-            "ipopt.acceptable_constr_viol_tol": 1e-6, "ipopt.acceptable_iter": 5,
+            "ipopt.tol": cfg.ipopt_tol, "ipopt.bound_relax_factor": cfg.ipopt_bound_relax_factor,
+            "ipopt.constr_viol_tol": cfg.ipopt_constr_viol_tol, "ipopt.acceptable_tol": cfg.ipopt_acceptable_tol,
+            "ipopt.acceptable_constr_viol_tol": cfg.ipopt_acceptable_constr_viol_tol, "ipopt.acceptable_iter": cfg.ipopt_acceptable_iter,
             "ipopt.mu_strategy": "adaptive",
         })
         result = solver(x0=np.clip(initial, lb, ub).ravel(), lbx=lb.ravel(), ubx=ub.ravel(),
@@ -294,8 +316,8 @@ class Stage2CorridorNLP:
         status = solver.stats()
         values = np.asarray(result["g"]).ravel()
         residual = np.max(np.abs(values[:-extra_constraints].reshape(n, -1)[:, :16]))
-        if (not status["success"] or not np.isfinite(values).all() or residual >= 1e-6
-                or np.any(values < g_low - 1e-7) or np.any(values > g_high + 1e-7)):
+        if (not status["success"] or not np.isfinite(values).all() or residual >= cfg.collocation_residual_tol
+                or np.any(values < g_low - cfg.constraint_check_tol) or np.any(values > g_high + cfg.constraint_check_tol)):
             raise RuntimeError(f"Stage-2 {status['return_status']} (residual {residual:.3g})")
         solution = np.asarray(result["x"]).reshape(n, -1)
         return (solution[:, :16].reshape(2*n, 8), solution[:, 16:18] * problem.input_scale,
@@ -407,20 +429,20 @@ class Stage2CorridorNLP:
                     x[b, 4:] = 0.
                     static_reset[b] = True
                 residual = max(residual, error)
-            if (not safe.contains(_disc_centers(x, self.footprints, self.plant), atol=1e-7).all()
-                    or not nodes.contains(_disc_centers(stages, self.footprints, self.plant), atol=1e-7).all()):
+            if (not safe.contains(_disc_centers(x, self.footprints, self.plant), atol=cfg.constraint_check_tol).all()
+                    or not nodes.contains(_disc_centers(stages, self.footprints, self.plant), atol=cfg.constraint_check_tol).all()):
                 raise RuntimeError("Refined knots or hold states left their safe boxes")
         except (ValueError, RuntimeError) as exc:
             reason = str(exc)
             residual = np.inf
 
         states_for_audit = np.vstack((x[:1, :4], stages[:, :4]))
-        audit, _ = self.footprints._check_path(self.scene, self.sdf, states_for_audit,
-                                              cfg, self.plant, exact=True)
-        distance, angle = _terminal_errors(x[-1], coarse[-1], self.plant.geometry)
+        audit = self.footprints.check_path(self.scene, self.sdf, states_for_audit,
+                                           config=cfg, plant=self.plant, exact=True)
+        distance, angle = terminal_errors(x[-1], coarse[-1], self.plant.geometry)
         if reason is None and not audit.feasible:
             reason = "Refined path fails the continuous clearance audit"
-        if reason is None and (distance > 0.5 or angle > np.pi / 180):
+        if reason is None and (distance > cfg.position_tol_m or angle > np.deg2rad(cfg.heading_tol_deg)):
             reason = "Refined endpoint is outside the terminal pose tolerance"
         commands = np.vstack((commands, commands[-1]))
         digest = sha256(str(source_mode).encode())

@@ -7,7 +7,7 @@ import numpy as np
 from ..environment.frames import SurfaceFrame
 from ..environment.wave_deck import DeckState
 from .kinematics import cross, dot, left
-from .plant import axle_loads, braking_share, dynamics_terms, generalized_tire_force, mass_diagonal, rolling_resistance
+from ._terms import axle_loads, braking_share, dynamics_terms, generalized_tire_force, mass_diagonal, rolling_resistance
 from .tire_load import NormalLoads, WheelForces, distribute_wheel_forces, friction_ratio, minimax_longitudinal, wheel_fractions
 
 

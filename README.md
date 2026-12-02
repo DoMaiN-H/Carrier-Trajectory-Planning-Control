@@ -16,7 +16,7 @@ This repository implements a physically coupled, one-way **Wave $\to$ 3-DOF Deck
 - **Adhesion-Aware Spatiotemporal Planning (`cts_sim/planning/`)**:
   - Unbiased conditional 90th-percentile wheel adhesion risk field (`P_flat`, `P0`, `P_env`, `P1`, `P_oracle`).
   - Time-Expanded Hybrid A* and Homotopy $(s,t)$ Dynamic Programming with three-checkpoint event-triggered replanning (`ckpt1_departure`, `ckpt2_turn_gate`, `ckpt3_zero_speed_gear_switch`) and peak-avoidance waiting.
-  - Stage-2 Corridor NLP (`CasADi + IPOPT`, 2-point Radau IIA collocation vectorized via `node.map(2*n)` and 8-disc convex safe boxes) producing zero-future-leakage dynamically consistent reference snapshots.
+  - Stage-2 Corridor NLP (`CasADi + IPOPT`, 2-point Radau IIA collocation vectorized via `node.map(2*n)` and 14-disc (12+2) convex safe boxes) producing zero-future-leakage dynamically consistent reference snapshots.
 - **Five-Tier Control Ladder (`cts_sim/control/`)**:
   - `C_kin` (Pure Pursuit + Reverse LQ + Speed PI), `C0_zoh` (ZOH-Deck NMPC), `C0_mean` (Zero-Mean NMPC), `C1` (VAR-Preview NMPC), and `C_oracle` (Oracle-Preview NMPC), with segmented cruise Riccati terminal cost and shrinking-horizon terminal docking.
 - **Experiments, Preregistered Statistics & Bilingual SCI Figures (`cts_sim/experiments/`, `scripts/`)**:
@@ -56,3 +56,41 @@ Other presets in `scripts/run_experiments.py`:
 - `--mode real_golden`: multi-sea-state (`SS3–SS6`) multi-departure golden statistical suite
 - `--mode full`: full `SS3–SS6 × r3–r22 × μ ∈ {0.60, 0.40}` real-deck statistical matrix (supports `--scenes` and `--sea-states` filters)
 - `--mode benchmark_golden` / `--mode benchmark_full` / `--mode sensitivity`: retained `S1`/`S2` mechanism benchmarks and physical sensitivity ablations
+
+## Standalone Simulation
+
+Run `python scripts/run_simulation.py` for a single waveform and route. Edit the
+**顶部配置区** at the top of [scripts/run_simulation.py](scripts/run_simulation.py)
+to choose the endpoints, parked aircraft, sea state, wave seed and heading,
+planner and controllers, and figure options. A scene preset takes priority.
+With default occupancy, a station pair matching a frozen mission reuses its
+corridors. Other pairs use the full-deck geometry and synthesize a forward leg
+and reverse docking leg with both safety margins set to 0.80 m.
+
+Use station IDs such as `T04` or explicit coordinates such as
+`{"x": 110, "y": 30, "psi_deg": 0, "frame": "E"}`. Positions are in metres and
+angles in degrees. Frame `E` places the aircraft evaluation point and frame `M`
+places the aircraft main-gear midpoint. Default occupancy clears parked aircraft
+that conflict with an endpoint. An explicit `--occupied` list reports endpoint
+conflicts as configuration errors. Pass `--occupied` with no IDs for an empty
+parking set.
+
+~~~bash
+python scripts/run_simulation.py --start T03 --goal P07 --planner P_flat --controllers C0_mean --no-save-figures --no-show
+python scripts/run_simulation.py --start T04 --goal P08 --planner P_flat --controllers C0_mean --save-figures --no-show --formats png --dpi 150
+python scripts/run_simulation.py --start E:110,30,0 --goal E:130,30,0 --occupied --planner P_flat --compare-planners P0 --controllers C0_mean C1
+~~~
+
+Each controller replays the same Stage-2 reference on the same waveform.
+Comparison planners contribute Stage-1 paths to Figure 1. Successful runs
+produce three separate figures under `OUTPUT_DIR` when saving is enabled.
+
+| Output stem | Contents |
+| --- | --- |
+| `fig1_path_planning` | Planned paths, swept envelopes, and replanning checkpoints |
+| `fig2_trajectory_tracking` | Reference and tracked paths, enlarged docking detail, and terminal acceptance |
+| `fig3_control_response` | Commands, speed, articulation, wheel loads, adhesion demand, and tracking errors |
+
+`SAVE_FIGURES="ask"` (or `--ask-save`) prompts in an interactive terminal.
+`SHOW_FIGURES="auto"` opens windows when an interactive backend is available.
+Use `--save-trace` to export controller traces to the output directory.

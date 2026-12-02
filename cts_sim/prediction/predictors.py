@@ -7,7 +7,7 @@ from scipy.linalg import cho_factor, cho_solve, lstsq
 from scipy.spatial.distance import cdist
 
 
-def _samples(values):
+def normalize_samples(values):
     values = np.asarray(values, dtype=float)
     if values.ndim == 1:
         values = values[:, None]
@@ -16,16 +16,22 @@ def _samples(values):
     return values
 
 
-def _lag_rows(values, p):
+_samples = normalize_samples
+
+
+def lag_rows(values, p):
     return np.lib.stride_tricks.sliding_window_view(values, p, axis=0).transpose(0, 2, 1)[:, ::-1]
 
 
+_lag_rows = lag_rows
+
+
 def _training_rows(history, targets, p, horizon):
-    inputs = _samples(history)
-    outputs = inputs if targets is None else _samples(targets)
+    inputs = normalize_samples(history)
+    outputs = inputs if targets is None else normalize_samples(targets)
     if len(outputs) != len(inputs) or len(inputs) < p + horizon + 1:
         raise ValueError("Training needs aligned inputs and outputs and at least two complete windows")
-    lagged = _lag_rows(inputs, p)[:-horizon].reshape(len(inputs) - p - horizon + 1, -1)
+    lagged = lag_rows(inputs, p)[:-horizon].reshape(len(inputs) - p - horizon + 1, -1)
     future = np.lib.stride_tricks.sliding_window_view(outputs[p:], horizon, axis=0)
     return lagged, future.transpose(0, 2, 1)
 
@@ -85,7 +91,7 @@ class DirectVARPredictor:
         return np.einsum("...pd,hopd->...ho", lagged, self.weights_[:horizon]) + self.intercept_[:horizon]
 
     def predict(self, history_samples, horizon=None):
-        history = _samples(history_samples)
+        history = normalize_samples(history_samples)
         if len(history) < self.p:
             raise ValueError("Causal history is shorter than the lag order")
         return self.predict_lagged(history[::-1], horizon)
@@ -111,20 +117,20 @@ class RecursiveVARPredictor(DirectVARPredictor):
 
 class ZOHPredictor:
     def predict(self, history_samples, horizon):
-        last = _samples(history_samples)[-1]
+        last = normalize_samples(history_samples)[-1]
         return np.broadcast_to(last, (horizon, len(last))).copy()
 
 
 class ZeroMeanPredictor:
     def predict(self, history_samples, horizon):
-        return np.zeros((horizon, _samples(history_samples).shape[1]))
+        return np.zeros((horizon, normalize_samples(history_samples).shape[1]))
 
 
 class DampedHoldPredictor:
     """Exponential relaxation to the causal mean from clipped lag-one autocorrelation."""
 
     def predict(self, history_samples, horizon):
-        history = _samples(history_samples)
+        history = normalize_samples(history_samples)
         mean = history.mean(axis=0)
         centered = history - mean
         energy = np.sum(centered**2, axis=0)
@@ -142,8 +148,8 @@ class WienerSpectralPredictor(DirectVARPredictor):
             raise ValueError("Use 3 or 9 channels, a positive sample interval and 0 <= rcond < 1")
         # DeckMotionTrajectory stores positive-frequency complex amplitudes in
         # eta/deck order. Derivatives use the same SI ordering as sample_at.
-        self.omega_ = trajectory._omega
-        self.amplitudes_ = trajectory._derivatives[:, :channels // 3, 1:].reshape(-1, channels)
+        self.omega_ = trajectory.omega
+        self.amplitudes_ = trajectory.derivatives[:, :channels // 3, 1:].reshape(-1, channels)
         order = np.arange(self.p)
         lags = np.arange(-self.p + 1, self.max_horizon + self.p)
         correlations = self.autocovariance(lags * dt)
@@ -222,8 +228,8 @@ class RBFKELMPredictor(DirectVARPredictor):
     @classmethod
     def select(cls, train, validation, *, C_values=(10., 100.), gamma_values=(0.01, 0.05), **kwargs):
         """Select the unit-variance validation MSE minimum on a later or independent series."""
-        validation = _samples(validation)
-        scale = _samples(train).std(axis=0)
+        validation = normalize_samples(validation)
+        scale = normalize_samples(train).std(axis=0)
         scale = np.where(scale > 0, scale, 1)
         best, best_score = None, np.inf
         for C in C_values:
@@ -251,8 +257,8 @@ class OnlineAdaptiveRidgeVAR(DirectVARPredictor):
             raise ValueError("Window is too short for the requested lag order and horizon")
 
     def fit(self, history_samples, targets=None):
-        history = _samples(history_samples)[-self.window_samples:]
-        outputs = None if targets is None else _samples(targets)[-self.window_samples:]
+        history = normalize_samples(history_samples)[-self.window_samples:]
+        outputs = None if targets is None else normalize_samples(targets)[-self.window_samples:]
         return super().fit(history, outputs)
 
     def predict(self, history_samples, horizon=None):
@@ -275,18 +281,20 @@ class HorizonCalibration:
         return self.dt * self.per_channel_steps
 
 
-def calibrate_valid_horizon(rmse_var, rmse_zoh, sigma_y, rmse_damp, dt=0.25):
+def calibrate_valid_horizon(rmse_var, rmse_zoh, sigma_y, rmse_damp, dt=0.25, *, skill_ratio=0.95):
+    if not np.isfinite(skill_ratio) or not 0 < skill_ratio <= 1:
+        raise ValueError("Skill ratio must lie in (0, 1]")
     """Count only the uninterrupted prefix satisfying all three baseline comparisons."""
-    var, zoh, damp = map(_samples, (rmse_var, rmse_zoh, rmse_damp))
+    var, zoh, damp = map(normalize_samples, (rmse_var, rmse_zoh, rmse_damp))
     sigma = np.broadcast_to(np.asarray(sigma_y, dtype=float), var.shape[1:])
     if (var.shape != zoh.shape or var.shape != damp.shape or not np.isfinite(sigma).all()
             or np.any(sigma < 0) or min(var.min(), zoh.min(), damp.min()) < 0 or not np.isfinite(dt) or dt <= 0):
         raise ValueError("Provide aligned nonnegative RMSE curves, signal deviations and a positive dt")
-    per_channel = np.sum(np.logical_and.accumulate(var <= 0.95 * np.minimum(np.minimum(zoh, damp), sigma)), axis=0)
+    per_channel = np.sum(np.logical_and.accumulate(var <= skill_ratio * np.minimum(np.minimum(zoh, damp), sigma)), axis=0)
     active = sigma > 0
     if np.any(active):
         combined = [np.linalg.norm(curve[:, active] / sigma[active], axis=1) for curve in (var, zoh, damp)]
-        valid = combined[0] <= 0.95 * np.minimum(np.minimum(combined[1], combined[2]), np.sqrt(active.sum()))
+        valid = combined[0] <= skill_ratio * np.minimum(np.minimum(combined[1], combined[2]), np.sqrt(active.sum()))
         steps = np.logical_and.accumulate(valid).sum()
     else:
         steps = 0
@@ -297,7 +305,7 @@ class ConditionalDeckDistribution:
     """Moment-match a smooth blend of the conditional forecast and causal envelope."""
 
     def __init__(self, history_samples, predictor=None, H_d=0., dt=0.25, transition_s=None):
-        history = _samples(history_samples)
+        history = normalize_samples(history_samples)
         if not np.isfinite([H_d, dt]).all() or H_d < 0 or dt <= 0:
             raise ValueError("Use a nonnegative valid horizon and positive sample interval")
         self.env_mean = history.mean(axis=0)

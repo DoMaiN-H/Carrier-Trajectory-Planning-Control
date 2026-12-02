@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 
-from cts_sim.config import ROOT, load_json
+from cts_sim.config import ROOT, load_wave_protocol, load_wave_test_seeds
+from cts_sim.scenario_binding import build_predictor_config
 from cts_sim.experiments.plotting import plot_predictor_horizon_benchmark
 from cts_sim.prediction.validation import (
     benchmark_sea_state_predictors,
@@ -37,21 +38,15 @@ def _serialize_benchmark(report) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run sea-state, cross-sea-state, and external vessel predictor benchmarks.")
-    parser.add_argument("--sea-states", type=int, nargs="+", default=[3, 4, 5, 6])
+    parser.add_argument("--sea-states", type=int, nargs="+", default=list(map(int, load_wave_test_seeds(ROOT)["sea_states"])))
     parser.add_argument("--channels", type=int, choices=[3, 9], default=3)
-    parser.add_argument("--chi-deg", type=float, default=45.0)
+    parser.add_argument("--chi-deg", type=float, default=load_wave_protocol(ROOT).dir.chi_primary_deg)
     parser.add_argument("--fast", action="store_true", help="Use compact validation grids for rapid smoke testing.")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "results" / "predictor_benchmark")
     parser.add_argument("--langs", nargs="+", default=["zh", "en"], choices=["zh", "en"])
     args = parser.parse_args()
 
-    params = load_json(ROOT / "configs/params_v1_v2_m0.json")["predictor"]
-    p_values = (12, 24) if args.fast else tuple(params["var_lag_candidates"])
-    alpha_values = (0.01, 0.1, 1.0) if args.fast else tuple(params["ridge_alpha_candidates"])
-    c_values = (10.0, 100.0) if args.fast else tuple(params["kelm_benchmark"]["C_candidates"])
-    gamma_values = (0.005, 0.02) if args.fast else tuple(params["kelm_benchmark"]["gamma_candidates"])
-    stride = 8 if args.fast else 4
-    kelm_max_samples = 240 if args.fast else 400
+    pred_cfg = build_predictor_config(ROOT)
     chi_rad = float(np.deg2rad(args.chi_deg))
 
     sea_reports = {}
@@ -59,16 +54,9 @@ def main() -> None:
         rep = benchmark_sea_state_predictors(
             sea_state=ss,
             chi=chi_rad,
-            dt=params["dt_sample_s"],
             channels=args.channels,
-            max_horizon=32,
-            p_values=p_values,
-            alpha_values=alpha_values,
-            C_values=c_values,
-            gamma_values=gamma_values,
-            stride=stride,
-            kelm_max_samples=kelm_max_samples,
-            evaluation_replicate="r2",
+            config=pred_cfg,
+            fast=args.fast,
         )
         sea_reports[f"SS{ss}"] = rep
         print(
@@ -80,25 +68,16 @@ def main() -> None:
         train_sea_state=4,
         test_sea_states=(5, 6),
         chi=chi_rad,
-        dt=params["dt_sample_s"],
         channels=args.channels,
-        p=min(p_values),
-        alpha=0.1,
-        max_horizon=32,
-        stride=16 if args.fast else 8,
-        window_s=params["history_window_s"],
+        config=pred_cfg,
+        p=min(pred_cfg.fast_var_lag_candidates if args.fast else pred_cfg.var_lag_candidates),
+        stride=pred_cfg.fast_validation_stride if args.fast else pred_cfg.validation_stride,
     )
     mismatch_labeled = {f"SS4->SS{k}": v for k, v in mismatch_reports.items()}
     for label, rep in mismatch_labeled.items():
         print(f"[Mismatch {label}] Direct-VAR H_d = {rep.H_d:.2f} s")
 
-    external_reports = evaluate_external_ship_observations(
-        train_fraction=0.6,
-        p=8,
-        alpha=0.1,
-        max_horizon=16,
-        stride=1,
-    )
+    external_reports = evaluate_external_ship_observations(config=pred_cfg)
     for date_id, rep in external_reports.items():
         print(f"[External CCGS Amundsen {date_id}] strict H_d = {rep.H_d:.2f} s")
 

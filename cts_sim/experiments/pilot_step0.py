@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 from pathlib import Path
 
 import matplotlib as mpl
 import numpy as np
 
-if mpl.rcParams._get_backend_or_none() is None:
-    mpl.use("Agg")
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 
-from ..config import ROOT, load_sea_states, load_wave_test_seeds
+from ..config import ROOT, load_predictor_config, load_sea_states, load_wave_protocol, load_wave_test_seeds
 from ..dynamics.inverse_dynamics import evaluate_inverse_dynamics_batch
 from ..dynamics.kinematics import delta_limit, generalized_reference, independent_to_generalized, kinematic_rhs
 from ..dynamics.plant import Plant, PlantState
@@ -30,7 +29,81 @@ from ..scenario_binding import (
     build_v2_plant_config,
     load_deck_stations,
     load_frozen_params,
+    load_frozen_scenes,
 )
+
+
+@dataclass(frozen=True)
+class PilotConfig:
+    v2_frame: SurfaceFrame
+    v2_sea_states: tuple[int, ...]
+    v2_replicate: str
+    v2_chi_deg: float
+    v2_t0_s: float
+    v2_steps: int
+    v2_dt: float
+    v2_speed: float
+    audit_scene_ids: tuple[str, str, str]
+    sdf_resolution: float
+    s1_symmetric_poses: tuple[tuple[float, ...], ...]
+    sea_states: tuple[int, ...]
+    mu_values: tuple[float, ...]
+    headings_deg: tuple[float, ...]
+    replicates: tuple[str, ...]
+    t0_s: float
+    history_dt: float
+    history_window_s: float
+    risk_quantile: float
+    scan_sea_state: int
+    scan_replicate: str
+    scan_corridor_step_m: float
+    scan_weights: tuple[float, ...]
+    figsize: tuple[float, float]
+    dpi: int
+    rho_plan_max: float
+
+
+def build_pilot_config(root: Path = ROOT) -> PilotConfig:
+    params = load_frozen_params(root)
+    scenes = load_frozen_scenes(root)
+    seeds = load_wave_test_seeds(root)
+    protocol = load_wave_protocol(root)
+    pred = load_predictor_config(root)
+    pilot = params["pilot_step0"]
+    audit = scenes["pilot_step0"]
+    v2, scan, figure = pilot["v2"], pilot["scan"], pilot["figure"]
+    contact = params["vehicle_sets"]["M0"]["tire_and_contact"]
+    planner = params["planner_hybrid_astar"]
+    t0 = float(seeds["split_policy"]["departure_t0_statistical_r3_r22_s"])
+    return PilotConfig(
+        v2_frame=SurfaceFrame(map_origin=tuple(v2["frame_origin_m"])),
+        v2_sea_states=tuple(v2["sea_states"]),
+        v2_replicate=pred.train_replicate,
+        v2_chi_deg=protocol.dir.chi_primary_deg,
+        v2_t0_s=t0,
+        v2_steps=int(v2["steps"]),
+        v2_dt=float(params["dynamics_simulator"]["dt_sim_s"]),
+        v2_speed=float(v2["speed_m_s"]),
+        audit_scene_ids=tuple(audit["audit_scene_ids"]),
+        sdf_resolution=float(audit["sdf_resolution_m"]),
+        s1_symmetric_poses=tuple((x, y, np.deg2rad(psi), np.deg2rad(beta))
+                                 for x, y, psi, beta in audit["s1_symmetric_poses_m_deg"]),
+        sea_states=tuple(map(int, seeds["sea_states"])),
+        mu_values=(float(contact["mu_nominal"]), float(contact["mu_wet_sensitivity"][0])),
+        headings_deg=tuple(scenes["scenes"]["S1"]["wave_heading_pair_deg"]),
+        replicates=(pred.train_replicate, pred.val_replicate),
+        t0_s=t0,
+        history_dt=pred.dt_sample_s,
+        history_window_s=pred.history_window_s,
+        risk_quantile=pred.causal_envelope_quantile,
+        scan_sea_state=int(scan["sea_state"]),
+        scan_replicate=pred.val_replicate,
+        scan_corridor_step_m=float(scan["corridor_step_m"]),
+        scan_weights=tuple(planner["cost"]["w_D_candidates"]),
+        figsize=tuple(figure["figsize_in"]),
+        dpi=int(figure["dpi"]),
+        rho_plan_max=float(planner["tight_planning_limits"]["rho_plan_max"]),
+    )
 
 
 def verify_v1_kinematics(root: Path = ROOT) -> dict:
@@ -63,32 +136,35 @@ def verify_v1_kinematics(root: Path = ROOT) -> dict:
     }
 
 
-def verify_v2_yaw_dynamics(root: Path = ROOT) -> dict:
+def verify_v2_yaw_dynamics(root: Path = ROOT, *, config: PilotConfig | None = None) -> dict:
     """Verify V2 yaw-dynamics benchmark across Sea States 4-6 (Qi et al. 2020/2024)."""
+    cfg = build_pilot_config(root) if config is None else config
     v2_cfg = build_v2_plant_config(root)
-    frame = SurfaceFrame(map_origin=(0.0, 0.0, -20.0))
-    plant = Plant(v2_cfg, frame)
+    plant = Plant(v2_cfg, cfg.v2_frame)
+    protocol = load_wave_protocol(root).dir
     sea_states = load_sea_states(root)
     seeds = load_wave_test_seeds(root)["sea_states"]
 
     max_beta_deg = {}
     max_lat_drift_m = {}
-    for ss in (4, 5, 6):
-        wave = M_dir(sea_states[ss], int(seeds[str(ss)]["r1"]), np.deg2rad(45.0))
-        q0, qd0 = independent_to_generalized(np.array([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]), v2_cfg.geometry)
-        state = PlantState(q0, qd0, t=120.0, steer=0.0)
+    for ss in cfg.v2_sea_states:
+        wave = M_dir(sea_states[ss], int(seeds[str(ss)][cfg.v2_replicate]),
+                     np.deg2rad(cfg.v2_chi_deg), protocol=protocol)
+        q0, qd0 = independent_to_generalized(np.array([0.0, 0.0, 0.0, 0.0, cfg.v2_speed, 0.0, 0.0, 0.0]), v2_cfg.geometry)
+        state = PlantState(q0, qd0, t=cfg.v2_t0_s, steer=0.0)
         betas = []
         ys = []
-        for step in range(400):  # 4.0 s moving-deck response check
+        for _ in range(cfg.v2_steps):
             d = wave.evaluate(state.t)
-            state, _ = plant.step(state, 0.0, 0.0, d, hold=False, dt=0.01)
+            state, _ = plant.step(state, 0.0, 0.0, d, hold=False, dt=cfg.v2_dt)
             betas.append(abs(float(np.rad2deg(state.q[2] - state.q[5]))))
             ys.append(abs(float(state.q[4])))
         max_beta_deg[f"SS{ss}"] = round(max(betas), 4)
         max_lat_drift_m[f"SS{ss}"] = round(max(ys), 4)
 
     # Verify monotonicity: stronger sea state induces stronger lateral yaw/drift excitation
-    monotone = max_lat_drift_m["SS6"] > max_lat_drift_m["SS4"] > 0.0
+    levels = sorted(cfg.v2_sea_states)
+    monotone = max_lat_drift_m[f"SS{levels[-1]}"] > max_lat_drift_m[f"SS{levels[0]}"] > 0.0
     return {
         "passed": bool(monotone),
         "cornering_stiffness_N_per_rad": [round(float(v), 2) for v in v2_cfg.cornering_stiffness],
@@ -150,15 +226,18 @@ def _evaluate_corridor_nominal_rho(corridor, plant_cfg, frame, wave, t0=120.0, v
     }
 
 
-def run_step0_pilot(output_dir: Path | None = None, *, lang: str = "zh", root: Path = ROOT) -> dict:
+def run_step0_pilot(output_dir: Path | None = None, *, lang: str = "zh", root: Path = ROOT,
+                    config: PilotConfig | None = None) -> dict:
     """Run Section 9.1 Step 0 Pilot gate across S1/S2/S3, SS3-SS6 x mu x chi, and w_D scan."""
+    cfg = build_pilot_config(root) if config is None else config
     v1_rep = verify_v1_kinematics(root)
-    v2_rep = verify_v2_yaw_dynamics(root)
+    v2_rep = verify_v2_yaw_dynamics(root, config=cfg)
     m0_rep = verify_m0_static_loads(root)
 
-    s1 = build_scenario_bundle("S1", root, sdf_resolution=0.5, build_sdf=True)
-    s2 = build_scenario_bundle("S2", root, sdf_resolution=0.5, build_sdf=False)
-    s3 = build_scenario_bundle("S3", root, sdf_resolution=0.5, build_sdf=False)
+    s1, s2, s3 = (
+        build_scenario_bundle(scene_id, root, sdf_resolution=cfg.sdf_resolution, build_sdf=(i == 0))
+        for i, scene_id in enumerate(cfg.audit_scene_ids)
+    )
     p_cfg = build_planner_config(root)
 
     # Audit S1, S2, S3 geometry
@@ -167,7 +246,7 @@ def run_step0_pilot(output_dir: Path | None = None, *, lang: str = "zh", root: P
             corridor.forward.evaluate(np.linspace(0.0, corridor.forward.length, 240))[0],
             corridor.reverse.evaluate(np.linspace(0.0, corridor.reverse.length, 80))[0],
         ])
-        chk, _ = bundle.footprints._check_path(bundle.scene, None, poses, p_cfg, bundle.plant_config, exact=True)
+        chk = bundle.footprints.check_path(bundle.scene, None, poses, config=p_cfg, exact=True)
         return chk
 
     chk_port = _audit_corridor(s1, s1.corridors[0])
@@ -185,38 +264,41 @@ def run_step0_pilot(output_dir: Path | None = None, *, lang: str = "zh", root: P
     # SS3-SS6 x mu in {0.60, 0.40} x chi in {+45, -45} on r1/r2
     sea_states = load_sea_states(root)
     seeds_cfg = load_wave_test_seeds(root)["sea_states"]
+    protocol = load_wave_protocol(root).dir
+    nominal_mu = cfg.mu_values[0]
     grid_rows = []
     spatial_field_rows = []
     profiles_ss5 = {}
     spatial_flip_checks = []
     q_port_sym, qd_port_sym, qdd_port_sym = generalized_reference(
-        np.array([64.0, 64.0, np.pi, 0.0]), 1.0, 0.0, 0.0, 0.0, s1.plant_config.geometry
+        np.array(cfg.s1_symmetric_poses[0]), 1.0, 0.0, 0.0, 0.0, s1.plant_config.geometry
     )
     q_stbd_sym, qd_stbd_sym, qdd_stbd_sym = generalized_reference(
-        np.array([64.0, 16.0, np.pi, 0.0]), 1.0, 0.0, 0.0, 0.0, s1.plant_config.geometry
+        np.array(cfg.s1_symmetric_poses[1]), 1.0, 0.0, 0.0, 0.0, s1.plant_config.geometry
     )
 
-    for ss in (3, 4, 5, 6):
-        for mu in (0.60, 0.40):
+    for ss in cfg.sea_states:
+        for mu in cfg.mu_values:
             cfg_mu = build_m0_plant_config(root, mu=mu)
-            for chi_deg in (45.0, -45.0):
+            for chi_deg in cfg.headings_deg:
                 port_peaks, stbd_peaks = [], []
                 port_q90s, stbd_q90s = [], []
                 sym_port_rhos, sym_stbd_rhos = [], []
                 sym_port_min_n, sym_stbd_min_n = [], []
-                for rep in ("r1", "r2"):
-                    wave = M_dir(sea_states[ss], int(seeds_cfg[str(ss)][rep]), np.deg2rad(chi_deg))
-                    ev_p = _evaluate_corridor_nominal_rho(s1.corridors[0], cfg_mu, s1.frame, wave, t0=120.0)
-                    ev_s = _evaluate_corridor_nominal_rho(s1.corridors[1], cfg_mu, s1.frame, wave, t0=120.0)
+                for rep in cfg.replicates:
+                    wave = M_dir(sea_states[ss], int(seeds_cfg[str(ss)][rep]), np.deg2rad(chi_deg), protocol=protocol)
+                    ev_p = _evaluate_corridor_nominal_rho(s1.corridors[0], cfg_mu, s1.frame, wave, t0=cfg.t0_s)
+                    ev_s = _evaluate_corridor_nominal_rho(s1.corridors[1], cfg_mu, s1.frame, wave, t0=cfg.t0_s)
                     port_peaks.append(ev_p["peak_rho"])
                     stbd_peaks.append(ev_s["peak_rho"])
                     port_q90s.append(ev_p["q90_rho"])
                     stbd_q90s.append(ev_s["q90_rho"])
-                    if ss == 5 and mu == 0.60 and rep == "r2":
+                    if ss == cfg.scan_sea_state and mu == nominal_mu and rep == cfg.scan_replicate:
                         profiles_ss5[chi_deg] = (ev_p, ev_s)
                     # Pure stationary spatial field evaluation at exact symmetric stations (64,64) vs (64,16)
-                    deck_all = wave.sample_grid(0.25)[1][:, 1:]
-                    risk_env = AdhesionRiskEvaluator(cfg_mu, s1.frame, RiskMode.P_env, deck_all, t_c=120.0)
+                    deck_all = wave.sample_grid(cfg.history_dt)[1][:, 1:]
+                    risk_env = AdhesionRiskEvaluator(cfg_mu, s1.frame, RiskMode.P_env, deck_all, dt=cfg.history_dt,
+                                                     t_c=cfg.t0_s, quantile=cfg.risk_quantile)
                     rp = risk_env.evaluate(0.0, q_port_sym, qd_port_sym, qdd_port_sym, 0.0)
                     rs = risk_env.evaluate(0.0, q_stbd_sym, qd_stbd_sym, qdd_stbd_sym, 0.0)
                     sym_port_rhos.append(float(rp.rho_tilde))
@@ -251,25 +333,31 @@ def run_step0_pilot(output_dir: Path | None = None, *, lang: str = "zh", root: P
                     "starboard_station_min_N": round(ss_n, 1),
                     "higher_risk_side": spatial_higher,
                 })
-                if ss >= 4 and mu == 0.60:
+                if ss in cfg.v2_sea_states and mu == nominal_mu:
                     expected_high = "port_corridor" if chi_deg > 0 else "starboard_corridor"
                     spatial_flip_checks.append(spatial_higher == expected_high)
 
     # w_D scan on SS5 r2 chi=+45 / -45 using P_env HomotopySTDPPlanner
     wd_scan = []
-    wave_r2_pos = M_dir(sea_states[5], int(seeds_cfg["5"]["r2"]), np.deg2rad(45.0))
-    wave_r2_neg = M_dir(sea_states[5], int(seeds_cfg["5"]["r2"]), np.deg2rad(-45.0))
-    hist_t = 120.0 - 0.25 * np.arange(480)[::-1]
-    hist_pos = wave_r2_pos.sample_at(hist_t)
-    hist_neg = wave_r2_neg.sample_at(hist_t)
-    risk_pos = AdhesionRiskEvaluator(s1.plant_config, s1.frame, RiskMode.P_env, hist_pos, H_d=0.0, t_c=120.0)
-    risk_neg = AdhesionRiskEvaluator(s1.plant_config, s1.frame, RiskMode.P_env, hist_neg, H_d=0.0, t_c=120.0)
-    for w_d in load_frozen_params(root)["planner_hybrid_astar"]["cost"]["w_D_candidates"]:
-        planner_wd = HomotopySTDPPlanner(
-            s1.scene, s1.plant_config, s1.footprints, build_planner_config(root, w_D=float(w_d), corridor_step_m=12.0), sdf=s1.sdf
+    scan_seed = int(seeds_cfg[str(cfg.scan_sea_state)][cfg.scan_replicate])
+    scan_sea = sea_states[cfg.scan_sea_state]
+    count = max(1, round(cfg.history_window_s / cfg.history_dt))
+    hist_t = cfg.t0_s - cfg.history_dt * np.arange(count - 1, -1, -1)
+    risk_pos, risk_neg = (
+        AdhesionRiskEvaluator(
+            s1.plant_config, s1.frame, RiskMode.P_env,
+            M_dir(scan_sea, scan_seed, np.deg2rad(chi), protocol=protocol).sample_at(hist_t),
+            dt=cfg.history_dt, t_c=cfg.t0_s, quantile=cfg.risk_quantile,
         )
-        res_pos = planner_wd.plan(s1.corridors, risk_pos, t0=120.0)
-        res_neg = planner_wd.plan(s1.corridors, risk_neg, t0=120.0)
+        for chi in s1.wave_headings_deg
+    )
+    for w_d in cfg.scan_weights:
+        scan_planner_cfg = build_planner_config(root, w_D=w_d, corridor_step_m=cfg.scan_corridor_step_m)
+        planner_wd = HomotopySTDPPlanner(
+            s1.scene, s1.plant_config, s1.footprints, scan_planner_cfg, sdf=s1.sdf,
+        )
+        res_pos = planner_wd.plan(s1.corridors, risk_pos, t0=cfg.t0_s)
+        res_neg = planner_wd.plan(s1.corridors, risk_neg, t0=cfg.t0_s)
         wd_scan.append({
             "w_D": float(w_d),
             "chi_pos45_corridor": res_pos.corridor_id,
@@ -319,54 +407,59 @@ def run_step0_pilot(output_dir: Path | None = None, *, lang: str = "zh", root: P
         (out_dir / "pilot_report.json").write_text(
             json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        _save_pilot_figure(out_dir / "pilot_rho_maps.png", grid_rows, profiles_ss5, lang=lang)
+        _save_pilot_figure(out_dir / "pilot_rho_maps.png", grid_rows, profiles_ss5, lang=lang, config=cfg)
 
     return report
 
 
-def _save_pilot_figure(path: Path, grid_rows: list[dict], profiles_ss5: dict, *, lang: str = "zh") -> None:
-    mpl.rcParams["axes.unicode_minus"] = False
-    if lang == "zh":
-        mpl.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
-    else:
-        mpl.rcParams["font.sans-serif"] = ["DejaVu Sans"]
+def _save_pilot_figure(path: Path, grid_rows: list[dict], profiles_ss5: dict, *, lang: str = "zh",
+                       config: PilotConfig | None = None) -> None:
+    cfg = build_pilot_config() if config is None else config
+    fonts = ["Microsoft YaHei", "SimHei", "DejaVu Sans"] if lang == "zh" else ["DejaVu Sans"]
+    with mpl.rc_context({"axes.unicode_minus": False, "font.sans-serif": fonts}):
+        fig = Figure(figsize=cfg.figsize, dpi=cfg.dpi)
+        FigureCanvasAgg(fig)
+        columns = max(len(cfg.mu_values), len(cfg.headings_deg))
+        axes = fig.subplots(2, columns, squeeze=False)
 
-    fig = Figure(figsize=(7.09, 5.2), dpi=300)
-    FigureCanvasAgg(fig)
-    axes = fig.subplots(2, 2)
+        sea_levels = cfg.sea_states
+        for col_idx, mu in enumerate(cfg.mu_values):
+            ax = axes[0, col_idx]
+            styles = (("o-", "#D62728", "s--", "#1F77B4"), ("^:", "#FF7F0E", "v-.", "#2CA02C"))
+            for i, heading in enumerate(cfg.headings_deg):
+                rows = {row["sea_state"]: row for row in grid_rows
+                        if row["mu"] == mu and row["chi_deg"] == heading}
+                port_style, port_color, stbd_style, stbd_color = styles[i % len(styles)]
+                for side, style, color, label in (
+                    ("port", port_style, port_color, "Port" if lang == "en" else "左舷通道"),
+                    ("starboard", stbd_style, stbd_color, "Stbd" if lang == "en" else "右舷通道"),
+                ):
+                    values = [rows[ss][f"{side}_peak_rho"] if ss in rows else np.nan for ss in sea_levels]
+                    ax.plot(sea_levels, values, style, color=color, label=f"{label} (χ={heading:+g}°)")
+            ax.axhline(cfg.rho_plan_max, color="gray", ls="--", lw=0.9)
+            ax.axhline(1.0, color="black", ls=":", lw=0.9)
+            ax.set_xticks(sea_levels)
+            ax.set_title(f"μ = {mu:.2f}")
+            ax.set_xlabel("Sea State" if lang == "en" else "海况等级")
+            ax.set_ylabel("Peak single-wheel ρ" if lang == "en" else "峰值单轮附着利用率 ρ")
+            ax.grid(True, alpha=0.3)
+            ax.legend(fontsize=6.5, frameon=False)
 
-    sea_levels = [3, 4, 5, 6]
-    for col_idx, mu in enumerate((0.60, 0.40)):
-        ax = axes[0, col_idx]
-        p_pos = [r["port_peak_rho"] for r in grid_rows if r["mu"] == mu and r["chi_deg"] == 45.0]
-        s_pos = [r["starboard_peak_rho"] for r in grid_rows if r["mu"] == mu and r["chi_deg"] == 45.0]
-        p_neg = [r["port_peak_rho"] for r in grid_rows if r["mu"] == mu and r["chi_deg"] == -45.0]
-        s_neg = [r["starboard_peak_rho"] for r in grid_rows if r["mu"] == mu and r["chi_deg"] == -45.0]
-        ax.plot(sea_levels, p_pos, "o-", color="#D62728", label="Port (χ=+45°)" if lang == "en" else "左舷通道 (χ=+45°)")
-        ax.plot(sea_levels, s_pos, "s--", color="#1F77B4", label="Stbd (χ=+45°)" if lang == "en" else "右舷通道 (χ=+45°)")
-        ax.plot(sea_levels, p_neg, "^:", color="#FF7F0E", label="Port (χ=-45°)" if lang == "en" else "左舷通道 (χ=-45°)")
-        ax.plot(sea_levels, s_neg, "v-.", color="#2CA02C", label="Stbd (χ=-45°)" if lang == "en" else "右舷通道 (χ=-45°)")
-        ax.axhline(0.85, color="gray", ls="--", lw=0.9)
-        ax.axhline(1.0, color="black", ls=":", lw=0.9)
-        ax.set_xticks(sea_levels)
-        ax.set_title(f"μ = {mu:.2f}")
-        ax.set_xlabel("Sea State" if lang == "en" else "海况等级")
-        ax.set_ylabel("Peak single-wheel ρ" if lang == "en" else "峰值单轮附着利用率 ρ")
-        ax.grid(True, alpha=0.3)
-        ax.legend(fontsize=6.5, frameon=False)
+        for col_idx, chi_deg in enumerate(cfg.headings_deg):
+            ax = axes[1, col_idx]
+            if chi_deg in profiles_ss5:
+                ev_p, ev_s = profiles_ss5[chi_deg]
+                sc1 = ax.scatter(ev_p["x_M"], ev_p["y_M"], c=ev_p["rho_profile"], s=10, cmap="inferno", vmin=0.0, vmax=cfg.rho_plan_max)
+                ax.scatter(ev_s["x_M"], ev_s["y_M"], c=ev_s["rho_profile"], s=10, cmap="inferno", vmin=0.0, vmax=cfg.rho_plan_max)
+                fig.colorbar(sc1, ax=ax, shrink=0.85, label="ρ")
+            ax.set_title(f"SS{cfg.scan_sea_state}, μ={cfg.mu_values[0]:.2f}, χ={chi_deg:+.0f}°")
+            ax.set_xlabel("Deck x (m)" if lang == "en" else "甲板 x (m)")
+            ax.set_ylabel("Deck y (m)" if lang == "en" else "甲板 y (m)")
+            ax.set_aspect("equal", adjustable="box")
+            ax.grid(True, alpha=0.25)
 
-    for col_idx, chi_deg in enumerate((45.0, -45.0)):
-        ax = axes[1, col_idx]
-        if chi_deg in profiles_ss5:
-            ev_p, ev_s = profiles_ss5[chi_deg]
-            sc1 = ax.scatter(ev_p["x_M"], ev_p["y_M"], c=ev_p["rho_profile"], s=10, cmap="inferno", vmin=0.0, vmax=0.85)
-            ax.scatter(ev_s["x_M"], ev_s["y_M"], c=ev_s["rho_profile"], s=10, cmap="inferno", vmin=0.0, vmax=0.85)
-            fig.colorbar(sc1, ax=ax, shrink=0.85, label="ρ")
-        ax.set_title(f"SS5, μ=0.60, χ={chi_deg:+.0f}°")
-        ax.set_xlabel("Deck x (m)" if lang == "en" else "甲板 x (m)")
-        ax.set_ylabel("Deck y (m)" if lang == "en" else "甲板 y (m)")
-        ax.set_aspect("equal", adjustable="box")
-        ax.grid(True, alpha=0.25)
-
-    fig.tight_layout()
-    fig.savefig(path, dpi=300)
+        for row, size in zip(axes, (len(cfg.mu_values), len(cfg.headings_deg))):
+            for ax in row[size:]:
+                ax.set_axis_off()
+        fig.tight_layout()
+        fig.savefig(path, dpi=cfg.dpi)
