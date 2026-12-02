@@ -17,7 +17,7 @@ from cts_sim.dynamics.kinematics import (
 )
 from cts_sim.dynamics.plant import Plant, PlantState, wheel_contacts
 from cts_sim.environment.frames import SurfaceFrame
-from cts_sim.environment.geometry import Scene
+from cts_sim.environment.geometry import Scene, polygon_disc_cover
 from cts_sim.environment.wave_deck import DeckState, M_dir
 from cts_sim.planning import PlanTrajectory, Stage2CorridorNLP, VehicleFootprints, compute_corridor_safe_boxes
 from cts_sim.planning.stage2_nlp import _mapped_state_error
@@ -261,6 +261,38 @@ def corridor(vehicle):
     predictor = DirectVARPredictor(p=16, alpha=1e-7, max_horizon=16)
     predictor.fit(motion.sample_at(np.arange(0., 495., 0.25)))
     return stage, plan, snapshot, motion, predictor
+
+
+@pytest.mark.parametrize(("two_layer", "coordinates"), [(False, 28), (True, 42)])
+def test_arbitrary_disc_count_14disc_stage2_and_nmpc(corridor, two_layer, coordinates):
+    stage, plan, _, _, _ = corridor
+    trailer = stage.footprints.trailer_polygon
+    cuts = np.linspace(trailer.bounds[0], trailer.bounds[2], 13)[1:-1]
+    footprints = replace(
+        stage.footprints, trailer_discs=polygon_disc_cover(trailer, cuts),
+        use_two_layer_deck_boundary=two_layer,
+    )
+    assert (len(footprints.trailer_discs), len(footprints.tractor_discs)) == (12, 2)
+    stage = Stage2CorridorNLP(
+        stage.scene, stage.plant, footprints, stage.config, sdf=stage.sdf, symbolic_model=stage.model,
+    )
+    coarse_states = np.column_stack((plan.x_M, plan.y_M, plan.psi_A, plan.beta))
+    safe_boxes = compute_corridor_safe_boxes(stage.sdf, coarse_states, footprints, stage.plant, stage.config)
+    assert safe_boxes.x_min.shape == (len(plan.t), 14)
+
+    snapshot = stage.solve(plan, source_mode="P_flat")
+    assert snapshot.success, snapshot.failure_reason
+    assert snapshot.collocation_residual_max < 1e-6
+    assert snapshot.safe_boxes.x_min.shape == (len(snapshot.t), 14)
+
+    controller = ImplicitRadauNMPC(stage.model, snapshot, footprints, NMPCConfig(N_steps=4))
+    horizon = controller.horizon(0)
+    assert horizon > 0
+    lower, upper = controller._box_bounds(0, horizon)
+    assert lower.shape == upper.shape == (2 * horizon, coordinates // 2, 2)
+    step = controller.command(snapshot.x8[0], 0, snapshot.u[0], np.zeros((2 * horizon, 9)))
+    assert not step.solver_failed and not step.used_fallback
+    assert np.isfinite(step.u).all()
 
 
 def test_stage2_zero_wait_reversal_on_tilted_deck(vehicle):

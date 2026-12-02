@@ -219,7 +219,8 @@ class _ControlStep:
 
 class _HorizonSolver:
     def __init__(self, model, footprints, cfg, n):
-        coordinates = 30 if footprints.use_two_layer_deck_boundary else 16
+        n_discs = len(footprints.trailer_discs) + len(footprints.tractor_discs)
+        coordinates = 2 * (n_discs + (7 if footprints.use_two_layer_deck_boundary else 0))
         parameters_before_boxes = 12 + 8*(n+1) + 2*n + 18*n + n + 100
         parameter_count = parameters_before_boxes + 4*n*coordinates
         p = ca.MX.sym("online_data", parameter_count)

@@ -264,7 +264,7 @@ class SymbolicVehicleModel:
 
 
 def disc_centers_symbolic(x8, footprints, geometry=None):
-    """Eight footprint centers. Tractor cover coordinates are about the hitch."""
+    """Footprint disc centers. Tractor cover coordinates are about the hitch."""
     if geometry is None:
         if footprints.plant is None:
             raise ValueError("Supply an articulation geometry or footprints with a PlantConfig")

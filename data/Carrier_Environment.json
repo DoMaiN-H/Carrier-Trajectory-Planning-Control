@@ -1210,37 +1210,37 @@
       "type": "takeoff",
       "polygon": [
         [
-          97,
+          101,
           72
         ],
         [
-          97,
+          101,
           62
         ],
         [
-          100,
+          104,
           62
         ],
         [
-          100,
+          104,
           72
         ]
       ],
       "center": [
-        98.5,
+        102.5,
         67.0
       ],
       "area_m2": 30.0,
       "bbox": {
-        "xmin": 97,
-        "xmax": 100,
+        "xmin": 101,
+        "xmax": 104,
         "ymin": 62,
         "ymax": 72
       },
       "preferred_heading_deg": 0.0,
       "heading_deg": 0.0,
       "heading_rad": 0.0,
-      "description": "起飞位 T01，中心 (98.5,67.0)，弹射方向朝舰艏(+X)"
+      "description": "起飞位 T01，中心 (102.5,67.0)，弹射方向朝舰艏(+X)"
     },
     {
       "id": "T02",

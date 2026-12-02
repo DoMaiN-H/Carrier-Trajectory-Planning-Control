@@ -117,10 +117,10 @@ def _disc_centers(states, footprints, plant):
 
 
 def compute_corridor_safe_boxes(sdf, states, footprints, plant=None, config=Stage2Config()):
-    """Return eight certified convex center boxes per supplied coarse state."""
+    """Return certified convex center boxes per supplied coarse state."""
     plant = footprints.plant if plant is None else plant
-    if plant is None or (len(footprints.trailer_discs), len(footprints.tractor_discs)) != (6, 2):
-        raise ValueError("Supply a PlantConfig and six trailer plus two tractor discs")
+    if plant is None or not footprints.trailer_discs or not footprints.tractor_discs:
+        raise ValueError("Supply a PlantConfig and nonempty trailer and tractor disc covers")
     states = np.atleast_2d(states.pose if hasattr(states, "pose") else states)
     centers = _disc_centers(states, footprints, plant)
     radii = np.array([d.radius for d in (*footprints.trailer_discs, *footprints.tractor_discs)])
