@@ -25,6 +25,7 @@ from cts_sim.experiments.plotting import (
 )
 from cts_sim.experiments.runner import load_trace_npz
 from cts_sim.experiments.stats import (
+    _binary_flags,
     build_failure_and_timing_table,
     evaluate_endpoints_by_scene,
 )
@@ -65,7 +66,12 @@ def _representative_snapshot(rows, preferences):
     rows = rows.dropna(subset=["snapshot_id"])
     if rows.empty:
         return rows
-    preferred = _representative_waveform(rows, preferences)
+    nmpc = rows.loc[rows["controller_mode"].ne("C_kin")]
+    healthy = (_binary_flags(nmpc["tracking_success"])
+               & pd.to_numeric(nmpc["solver_failures"], errors="coerce").eq(0))
+    health_by_snapshot = healthy.groupby(nmpc["snapshot_id"], sort=False).all()
+    healthy_rows = rows.loc[rows["snapshot_id"].isin(health_by_snapshot[health_by_snapshot].index)]
+    preferred = _representative_waveform(healthy_rows if not healthy_rows.empty else rows, preferences)
     return rows.loc[rows["snapshot_id"].eq(preferred["snapshot_id"].iloc[0])]
 
 

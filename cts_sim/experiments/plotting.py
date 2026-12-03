@@ -57,6 +57,7 @@ _TERMS = {
     "edge": ("边距 (m)", "Edge\n(m)"),
     "area": ("面积 (m²)", "Area\n(m²)"),
     "beta_max": ("最大 |β| (°)", "Max |β|\n(°)"),
+    "plan_rho": ("规划附着\n$\\tilde{\\rho}$", "Plan $\\tilde{\\rho}$"),
     "no_plan": ("无可用规划轨迹", "No available plan"),
     "time": ("出发后时间 (s)", "Time since departure (s)"),
     "simulation_time": ("仿真时间 t (s)", "Simulation time t (s)"),
@@ -326,7 +327,7 @@ def _free_endpoint_labels(ax, entries):
         _endpoint_label(ax, point, label, role, marker=True, callout=(x + offset, placed_y), align=align)
 
 
-def _draw_station(ax, overlay, *, clip=None):
+def _draw_station(ax, overlay, *, clip=None, compact=False):
     style = _STATION_STYLES[overlay.category] | _STATION_ROLE_STYLES.get((overlay.category, overlay.role), {})
     _geometry(ax, overlay.polygon, clip=clip, **style)
     label = overlay.label or overlay.station_id
@@ -334,13 +335,53 @@ def _draw_station(ax, overlay, *, clip=None):
         _endpoint_label(ax, overlay.center, label, overlay.role)
     else:
         x, y = overlay.center
+        alignment = "center"
         if overlay.category == "support" and not overlay.polygon.is_empty:
-            y = overlay.polygon.bounds[3]
+            _, ymin, _, ymax = overlay.polygon.bounds
+            y = ymin + .28 * (ymax - ymin)
         elif overlay.category == "bay" and not overlay.polygon.is_empty:
             y = overlay.polygon.bounds[1]
-        alignment = {"support": "bottom", "bay": "top"}.get(overlay.category, "center")
-        ax.text(x, y, label, ha="center", va=alignment, color="#263038", fontsize=5.2, zorder=6,
-                path_effects=[withStroke(linewidth=1.1, foreground="white", alpha=.8)])
+            alignment = "top"
+        suffix = overlay.station_id[1:]
+        if (compact and overlay.category in {"support", "parking_empty", "parking_occupied"}
+                and suffix.isdecimal() and not overlay.polygon.is_empty):
+            _, ymin, _, ymax = overlay.polygon.bounds
+            y += (.12 if int(suffix) % 2 else -.12) * (ymax - ymin)
+        ax.text(x, y, label, ha="center", va=alignment, color="#263038", alpha=.78,
+                fontsize=4.2 if compact else 4.8, zorder=6,
+                path_effects=[withStroke(linewidth=1.2, foreground="white", alpha=.95)])
+
+
+def _space_station_labels(ax, overlays, renderer):
+    """Resolve close labels in display space while keeping endpoint callouts anchored."""
+    stations = [(overlay, text) for overlay, text in zip(overlays, ax.texts)
+                if text.get_text().strip()]
+    padding = renderer.points_to_pixels(.6)
+    placed = [text.get_window_extent(renderer).padded(padding)
+              for overlay, text in stations if overlay.role in _ROLE_INK]
+    to_data = ax.transData.inverted()
+    for overlay, text in stations:
+        if overlay.role in _ROLE_INK:
+            continue
+        box = text.get_window_extent(renderer).padded(padding)
+        # Try the nominal anchor first and then nearby offsets. For support labels,
+        # prefer downward moves so the upper edge of the bay stays clear.
+        height = box.height
+        vertical = -height if overlay.category == "support" else height
+        offsets = ((0., 0.), (0., .75*vertical), (0., -.75*vertical),
+                   (0., 1.5*vertical), (0., -1.5*vertical),
+                   (-.5*box.width, vertical), (.5*box.width, vertical),
+                   (-.5*box.width, -vertical), (.5*box.width, -vertical))
+        anchor = ax.transData.transform(text.get_position())
+        for dx, dy in offsets:
+            candidate = box.translated(dx, dy)
+            if (ax.bbox.contains(candidate.x0, candidate.y0)
+                    and ax.bbox.contains(candidate.x1, candidate.y1)
+                    and not any(candidate.overlaps(other) for other in placed)):
+                text.set_position(to_data.transform(anchor + (dx, dy)))
+                box = candidate
+                break
+        placed.append(box)
 
 
 def _representative_plan(plans):
@@ -443,6 +484,7 @@ def plot_path_planning_results(scene, footprints, plant_config, plans_by_panel, 
     fig.suptitle(_with_title_suffix(terms["path_title"], title_suffix), fontsize=9)
     xmin, ymin, xmax, ymax = scene.deck.bounds
     diagonal = np.hypot(xmax - xmin, ymax - ymin)
+    compact_decks = []
     for column, (heading, plans) in enumerate(plotted.items()):
         ax, summary = fig.add_subplot(grid[1, column]), fig.add_subplot(grid[2, column])
         _geometry(ax, scene.deck, **deck_style)
@@ -450,7 +492,11 @@ def plot_path_planning_results(scene, footprints, plant_config, plans_by_panel, 
         if draw_solids:
             _geometry(ax, scene.solids, **solid_style)
         for overlay in overlays:
-            _draw_station(ax, overlay)
+            _draw_station(ax, overlay, compact=len(panels) > 1)
+        if overlays and len(panels) > 1:
+            compact_decks.append(ax)
+            for text in ax.texts:
+                text.set_in_layout(False)
         rows, colors = [], []
         for mode, plan, color, dash in plans:
             trajectory = plan.trajectory
@@ -469,7 +515,7 @@ def plot_path_planning_results(scene, footprints, plant_config, plans_by_panel, 
             rows.append([format_method_label(mode, lang=lang), _print_value(plan.min_solid_clearance_m),
                          _print_value(plan.min_deck_edge_margin_m), _print_value(plan.swept_area_m2, ".1f"),
                          _print_value(np.rad2deg(np.max(np.abs(trajectory.beta))), ".1f"),
-                         _print_value(plan.wait_time_switch_s, ".1f")])
+                         _print_value(plan.wait_time_switch_s, ".1f"), _print_value(plan.peak_rho_tilde)])
             colors.append(color)
         ax.set(xlim=(xmin - .03*(xmax-xmin), xmax + .03*(xmax-xmin)),
                ylim=(ymin - .05*(ymax-ymin), ymax + .05*(ymax-ymin)),
@@ -492,24 +538,30 @@ def plot_path_planning_results(scene, footprints, plant_config, plans_by_panel, 
             ax.set_title(f"χ = {heading:+g}°" if isinstance(heading, (int, float, np.number)) else str(heading))
         summary.set_axis_off()
         if rows:
-            names = [terms[key] for key in ("method", "clearance", "edge", "area", "beta_max", "wait")]
+            names = [terms[key] for key in ("method", "clearance", "edge", "area", "beta_max", "wait", "plan_rho")]
+            if lang == "zh":
+                names = [name.replace(" (", "\n(", 1) for name in names]
             table = summary.table(cellText=rows, colLabels=names, cellLoc="center",
-                                  colWidths=(.34, .15, .12, .12, .14, .13), loc="upper center")
+                                  colWidths=(.32, .13, .10, .11, .12, .10, .12), loc="upper center")
             table.auto_set_font_size(False)
-            table.set_fontsize(6.)
+            table.set_fontsize(5.5 if len(panels) > 1 or width_mm < 120 else 6.)
             for (row, col), cell in table.get_celld().items():
+                cell.PAD = .025
                 cell.set_edgecolor("#d9dee3")
                 cell.set_linewidth(.35)
                 cell.get_text().set_fontfamily(mpl.rcParams["font.sans-serif"])
                 if row == 0:
-                    if lang == "en":
-                        cell.set_height(1.55 * cell.get_height())
+                    cell.set_height(1.65 * cell.get_height())
                     cell.set_facecolor("#edf1f4")
                 elif col == 0:
-                    cell.PAD = .025
                     cell.get_text().set_color(colors[row-1])
         else:
             summary.text(.5, .75, terms["no_plan"], ha="center")
+    if compact_decks:
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        for ax in compact_decks:
+            _space_station_labels(ax, overlays, renderer)
     return _finish(fig, output_stem, dpi=dpi, formats=formats)
 
 
@@ -664,6 +716,11 @@ def _plot_pareto(ax, df, terms):
     values = df[columns].apply(pd.to_numeric, errors="coerce")
     t, rho = values.loc[np.isfinite(values).all(axis=1)].to_numpy().T
     ax.scatter(t, rho, color=_PALETTE[1], alpha=.7, s=13)
+    ax.ticklabel_format(axis="x", style="plain", useOffset=False)
+    if len(t) and np.ptp(t) < 1e-3:
+        center = float(t[0])
+        half = max(2., .015 * abs(center))
+        ax.set_xlim(center - half, center + half)
     order = np.lexsort((rho, t))
     if len(order):
         sorted_rho = rho[order]

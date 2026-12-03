@@ -42,6 +42,10 @@ class NMPCConfig:
     heading_tol_deg: float = 1.
     hold_brake_gain: float = 8000.0
     mean_decay_s: float = 1.0
+    gear_speed_tol_m_s: float = 0.10
+    gear_transition_relax_steps: int = 2
+    ipopt_expand: bool = True
+    ipopt_mehrotra: bool = False
 
     def __post_init__(self):
         groups = (self.state_error_scales, self.input_scales, self.Q_diag, self.Su_diag,
@@ -59,6 +63,10 @@ class NMPCConfig:
                 or np.any(np.add(self.R_diag, self.U_diag) <= 0)
                 or self.N_steps < 1 or self.ipopt_max_iter < 1 or self.delta_max >= np.pi/2):
             raise ValueError("Invalid NMPC discretization, weights, bounds, or solver settings")
+        if (not np.isfinite(self.gear_speed_tol_m_s) or self.gear_speed_tol_m_s < 0
+                or not isinstance(self.gear_transition_relax_steps, (int, np.integer))
+                or self.gear_transition_relax_steps < 0):
+            raise ValueError("Gear speed tolerance and relaxation steps must be nonnegative")
 
 
 class ControllerMode(str, Enum):
@@ -258,14 +266,18 @@ class _HorizonSolver:
         cost += terminal.T @ terminal_p @ terminal
         problem = layout.problem(cost, p)
         self.evaluate = ca.Function("check_horizon", [problem["x"], p], [cost, problem["g"]])
-        self.solve = ca.nlpsol("tracking_horizon", "ipopt", problem, {
+        options = {
             **IPOPT_QUIET, "ipopt.max_iter": cfg.ipopt_max_iter, "ipopt.tol": cfg.ipopt_tol,
+            "expand": bool(cfg.ipopt_expand),
             "ipopt.constr_viol_tol": min(1e-6, cfg.ipopt_tol),
             "ipopt.bound_relax_factor": 1e-9, "ipopt.mu_strategy": "adaptive",
             "ipopt.max_wall_time": cfg.step_timeout_s,
             "ipopt.warm_start_init_point": "yes", "ipopt.warm_start_bound_push": 1e-6,
             "ipopt.warm_start_slack_bound_push": 1e-6, "ipopt.warm_start_mult_bound_push": 1e-6,
-        })
+        }
+        if cfg.ipopt_mehrotra:
+            options["ipopt.mehrotra_algorithm"] = "yes"
+        self.solve = ca.nlpsol("tracking_horizon", "ipopt", problem, options)
 
     @staticmethod
     def admissible(decision, g, lb, ub, lower_g, upper_g):
@@ -379,16 +391,28 @@ class ImplicitRadauNMPC:
         low, high = self._box_bounds(k, n)
         p = np.r_[x, previous_u, previous_ref, states.ravel(), commands.ravel(), preview.ravel(), dt,
                   self._terminal_weight(k+n).ravel(), low.ravel(), high.ravel()]
-        lb, ub = layout.decision_bounds(1 if ref.phase[k] == "forward" else -1)
+        direction = 1 if ref.phase[k] == "forward" else -1
+        lb, ub = layout.decision_bounds(direction)
+        tol = cfg.gear_speed_tol_m_s
+        relax_n = min(n, cfg.gear_transition_relax_steps)
+        phase_entry = k == 0 or ref.phase[k - 1] != ref.phase[k]
+        # Both Radau states can still carry residual speed around a zero crossing.
+        if (relax_n > 0 and tol > 0
+                and (phase_entry or direction * x[4] < 0
+                     or np.min(direction * states[:2, 4]) < tol)):
+            allowance = max(tol, -direction * float(x[4]) + 0.05)
+            speed_bound = lb if direction > 0 else ub
+            speed_bound[:relax_n, [4, 12]] = -direction * tol
+            speed_bound[0, [4, 12]] = -direction * allowance
         halfwidth = (high - low) / 2
         norm_width = halfwidth / np.maximum(halfwidth, 1e-6)
         gl, gu = layout.constraint_bounds(-norm_width, norm_width, dt)
         nodes = (ref.radau_x8[2*k:2*(k+n)] if ref.radau_x8 is not None
                  else np.stack(((2*states[:-1] + states[1:])/3, states[1:]), axis=1).reshape(2*n, 8))
         initial = np.column_stack((nodes.reshape(n, 16), commands / layout.input_scale, np.zeros((n, 6))))
-        shifted = None
         warm_start = {}
-        if self._warm is not None and self._last_k == k - 1 and ref.phase[k-1] == ref.phase[k]:
+        reuse_warm = self._warm is not None and self._last_k == k - 1 and not phase_entry
+        if reuse_warm:
             shifted = self._warm[1:n+1]
             initial[:len(shifted)] = shifted
             if self._multipliers is not None:
@@ -413,10 +437,10 @@ class ImplicitRadauNMPC:
         except RuntimeError:
             pass
         used_fallback = False
-        if solution is None and shifted is not None and len(shifted):
-            inputs = initial[:, 16:18] * layout.input_scale
+        if solution is None:
+            fallback_inputs = initial[:, 16:18] * layout.input_scale if reuse_warm else commands
             try:
-                candidate = self._rollout(x, inputs, preview, dt)
+                candidate = self._rollout(x, fallback_inputs, preview, dt)
                 value, g = problem.evaluate(candidate.ravel(), p)
                 if np.isfinite(float(value)) and problem.admissible(candidate, np.asarray(g).ravel(),
                                                                     lb, ub, gl, gu):
@@ -428,7 +452,15 @@ class ImplicitRadauNMPC:
             rate = cfg.delta_rate_max * dt[0]
             steer = np.clip(previous_u[1], -cfg.delta_max, cfg.delta_max)
             steer = np.clip(commands[0, 1], max(-cfg.delta_max, steer-rate), min(cfg.delta_max, steer+rate))
-            command = np.array((np.clip(-cfg.hold_brake_gain * x[4], -cfg.F_d_max, cfg.F_d_max), steer))
+            drive = -cfg.hold_brake_gain * x[4]
+            try:
+                drift = float(self.model.rhs_fn(x, np.array((0., steer)), preview[0])[0][4])
+                mass = self.model.config.tractor.mass + self.model.config.trailer.mass
+                if np.isfinite(drift):
+                    drive -= mass * drift
+            except RuntimeError:
+                pass
+            command = np.array((np.clip(drive, -cfg.F_d_max, cfg.F_d_max), steer))
             try:
                 predicted = self.model.solve_stages(x, command, *preview[:2], dt[0])[8:]
             except RuntimeError:

@@ -1,0 +1,54 @@
+{
+  "version": "1.0",
+  "defaults": {
+    "sea_states": [4, 5, 6],
+    "replicate_id": "r3",
+    "departure_t0_s": 120.0,
+    "mu": 0.60,
+    "track_a_groups": ["P_flat+C0_mean", "P_env+C0_mean", "P1+C1"],
+    "track_b_controllers": ["C_kin", "C0_zoh", "C0_mean", "C1"],
+    "track_b_snapshot_source": "P_flat",
+    "figure_sea_state": 5,
+    "figure_formats": ["png", "pdf"],
+    "figure_dpi": 300,
+    "fast_predictor": true
+  },
+  "missions": [
+    {
+      "id": "R1_T03_P07", "start": "T03", "goal": "P07",
+      "title_zh": "T03→P07 跨甲板双通道归位",
+      "title_en": "T03→P07 Dual-Corridor Transfer",
+      "wave_headings_deg": [45.0, -45.0]
+    },
+    {
+      "id": "R2_P07_T04", "start": "P07", "goal": "T04",
+      "title_zh": "P07→T04 左舷至前区转运",
+      "title_en": "P07→T04 Port-to-Forward Transfer",
+      "wave_headings_deg": [45.0]
+    },
+    {
+      "id": "R3_P05_S03", "start": "P05", "goal": "S03",
+      "title_zh": "P05→S03 艉部绕行转运",
+      "title_en": "P05→S03 Stern-to-Mid Transfer",
+      "wave_headings_deg": [45.0]
+    },
+    {
+      "id": "R4_S03_T04", "start": "S03", "goal": "T04",
+      "title_zh": "S03→T04 中段至前区转运",
+      "title_en": "S03→T04 Mid-to-Forward Transfer",
+      "wave_headings_deg": [45.0]
+    },
+    {
+      "id": "R5_P02_T02", "start": "P02", "goal": "T02",
+      "title_zh": "P02→T02 绕岛跨区转运",
+      "title_en": "P02→T02 Island-Bypass Transfer",
+      "wave_headings_deg": [45.0]
+    },
+    {
+      "id": "R6_T04_S04", "start": "T04", "goal": "S04",
+      "title_zh": "T04→S04 前区返中段转运",
+      "title_en": "T04→S04 Forward-to-Mid Return",
+      "wave_headings_deg": [45.0]
+    }
+  ]
+}

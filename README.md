@@ -63,9 +63,10 @@ Run `python scripts/run_simulation.py` for a single waveform and route. Edit the
 **顶部配置区** at the top of [scripts/run_simulation.py](scripts/run_simulation.py)
 to choose the endpoints, parked aircraft, sea state, wave seed and heading,
 planner and controllers, and figure options. A scene preset takes priority.
-With default occupancy, a station pair matching a frozen mission reuses its
-corridors. Other pairs use the full-deck geometry and synthesize a forward leg
-and reverse docking leg with both safety margins set to 0.80 m.
+Custom runs start with `P01` through `P16` occupied and all `S` and `T` bays
+empty. A matching frozen mission reuses its corridors when every corridor
+clears the active obstacles and deck edge. Otherwise the simulator synthesizes
+a forward leg and reverse docking leg. Both safety margins are 0.80 m.
 
 Use station IDs such as `T04` or explicit coordinates such as
 `{"x": 110, "y": 30, "psi_deg": 0, "frame": "E"}`. Positions are in metres and
@@ -93,4 +94,24 @@ produce three separate figures under `OUTPUT_DIR` when saving is enabled.
 
 `SAVE_FIGURES="ask"` (or `--ask-save`) prompts in an interactive terminal.
 `SHOW_FIGURES="auto"` opens windows when an interactive backend is available.
+
+## Mission Suite
+
+Run `python scripts/run_mission_suite.py` to benchmark the six station pairs in
+[`configs/mission_suite.json`](configs/mission_suite.json) at SS4, SS5, and SS6.
+Track A evaluates planner–controller combinations. Track B replays the four
+controllers on a shared `P_flat` reference for each waveform. Edit the **顶部配置区**
+in [`scripts/run_mission_suite.py`](scripts/run_mission_suite.py) or use `--help`
+for command-line overrides.
+
+~~~bash
+python scripts/run_mission_suite.py --missions R6_T04_S04 --sea-states 5 --workers 2 --formats png --dpi 150 --output-dir results/mission_suite_r6
+~~~
+
+The runner saves `trials_summary.csv`, `environment_metadata.json`, and
+`mission_summary.md` and `.json`. Each mission gets three standalone figures
+under `figures/<mission_id>/`, using SS5 by default. If the selected batch
+excludes SS5, figures use the first selected sea state unless overridden.
+Use `--no-save-traces` to keep only figures and summaries, or `--no-figures`
+to skip rendering.
 Use `--save-trace` to export controller traces to the output directory.

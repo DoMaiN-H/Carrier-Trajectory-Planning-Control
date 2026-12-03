@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import io
+from itertools import combinations
 import json
 import os
 import pickle
@@ -9,20 +10,30 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
+import casadi as ca
+import matplotlib.pyplot as plt
 from matplotlib.transforms import Bbox
 import numpy as np
+import pandas as pd
 from PIL import Image
 import pytest
+import shapely
+from shapely.geometry import box
 
 from cts_sim import scenario_binding as binding
 from cts_sim.config import ROOT, load_json, load_sea_states, load_wave_protocol
-from cts_sim.control import ControllerMode
+from cts_sim.control import ControllerMode, ImplicitRadauNMPC, NMPCConfig
+from cts_sim.control.nmpc import _HorizonSolver
 from cts_sim.dynamics._terms import wheel_contacts
 from cts_sim.dynamics.kinematics import delta_limit, independent_to_generalized, reconstruct_pose, wrap_angle
+from cts_sim.environment.geometry import Scene
 from cts_sim.environment.wave_deck import M_dir, M_uni
 from cts_sim.experiments import finalize_figures, plot_tracking_control_response
 from cts_sim.experiments import runner
-from scripts import run_simulation
+from cts_sim.experiments.plotting import LABELS, StationOverlay, _plot_pareto, plot_path_planning_results
+from cts_sim.planning import PlanResult, PlanTrajectory, VehicleFootprints
+from cts_sim.planning.corridor_synth import _conservative_clearances
+from scripts import generate_figures, run_mission_suite, run_simulation
 
 
 FIGURES = ("fig1_path_planning", "fig2_trajectory_tracking", "fig3_control_response")
@@ -371,6 +382,159 @@ def test_shared_snapshot_controller_order_and_aliases(monkeypatch):
         runner.run_multi_controller_trial(None, spec, ("C_ora", "C_oracle"), **options)
 
 
+@pytest.mark.parametrize(("phase", "prior_phase", "speed", "bound"), [
+    ("reverse", "forward", .08, .13),
+    ("forward", "forward", -.001, -.10),
+])
+def test_nmpc_zero_crossing_bounds_and_cold_start_fallback(phase, prior_phase, speed, bound):
+    cfg = NMPCConfig(N_steps=3)
+    snapshot = SimpleNamespace(
+        t=np.arange(5) * cfg.Ts, phase=(prior_phase, phase, phase, phase),
+        x8=np.zeros((5, 8)), u=np.tile([100., .01], (4, 1)), radau_x8=None,
+    )
+    controller = object.__new__(ImplicitRadauNMPC)
+    controller.config = cfg
+    controller.snapshot = snapshot
+    controller._warm = controller._multipliers = controller._last_k = None
+    controller.horizon = lambda _: 3
+    controller._terminal_weight = lambda _: np.eye(10)
+    controller._box_bounds = lambda *_: (-np.ones((6, 2)), np.ones((6, 2)))
+
+    def decision_bounds(direction):
+        low, high = np.full((3, 24), -np.inf), np.full((3, 24), np.inf)
+        (low if direction > 0 else high)[:, [4, 12]] = 0.
+        return low, high
+
+    def failed_solve(**kwargs):
+        key = "ubx" if phase == "reverse" else "lbx"
+        limits = kwargs[key].reshape(3, -1)[:, [4, 12]]
+        np.testing.assert_allclose(limits, [[bound] * 2, [np.sign(bound) * .10] * 2, [0.] * 2])
+        raise RuntimeError("Forced solver failure")
+
+    def rollout(x, inputs, preview, dt):
+        np.testing.assert_array_equal(inputs, snapshot.u[1:])
+        candidate = np.zeros((3, 24))
+        candidate[0, [4, 12]] = speed
+        candidate[:, 16:18] = inputs / (cfg.F_d_max, cfg.delta_max)
+        return candidate
+
+    layout = SimpleNamespace(
+        decision_bounds=decision_bounds, constraint_bounds=lambda *_: (np.zeros(1), np.zeros(1)),
+        input_scale=np.array([cfg.F_d_max, cfg.delta_max]), slack_scale=1.,
+    )
+    solver = SimpleNamespace(layout=layout, solve=failed_solve, evaluate=lambda *_: (0., [0.]),
+                             admissible=_HorizonSolver.admissible)
+    controller._solver_for = lambda _: solver
+    controller._rollout = rollout
+    x = snapshot.x8[1].copy()
+    x[4] = speed
+    preview = np.zeros((6, 9))
+    step = controller.command(x, 1, snapshot.u[0], preview)
+    assert step.used_fallback and not step.solver_failed
+    np.testing.assert_allclose(step.u, snapshot.u[1])
+
+    controller._warm = controller._last_k = None
+    solver.evaluate = lambda *_: (0., [1.])
+    drift = -.36
+    model_config = SimpleNamespace(tractor=SimpleNamespace(mass=1200.), trailer=SimpleNamespace(mass=1800.))
+    controller.model = SimpleNamespace(config=model_config, rhs_fn=lambda *_: ([0.] * 4 + [drift],),
+                                       solve_stages=lambda *_: np.tile(x, 2))
+    step = controller.command(x, 1, snapshot.u[0], preview)
+    assert step.solver_failed and not step.used_fallback
+    assert step.u[0] == pytest.approx(-3000. * drift - cfg.hold_brake_gain * speed)
+
+
+@pytest.mark.parametrize(("expand", "mehrotra"), [(True, False), (False, True)])
+def test_nmpc_expansion_options_reach_ipopt(monkeypatch, expand, mehrotra):
+    config = binding.build_nmpc_config(ipopt_expand=expand, ipopt_mehrotra=mehrotra)
+    x, u, deck = ca.SX.sym("x", 8), ca.SX.sym("u", 2), ca.SX.sym("deck", 9)
+    slack = ca.SX.sym("slack", 6)
+    node = ca.Function("test_node", [x, u, deck, slack], [x * 0, ca.SX.zeros(5, 1), x[:2]])
+    footprints = SimpleNamespace(trailer_discs=(), tractor_discs=(None,), use_two_layer_deck_boundary=False)
+    model = SimpleNamespace(config=SimpleNamespace(beta_limit=config.beta_max), _node_function=lambda *_: node)
+
+    def capture(_name, _plugin, _problem, options):
+        assert options["expand"] is expand
+        assert options.get("ipopt.mehrotra_algorithm") == ("yes" if mehrotra else None)
+        return object()
+
+    monkeypatch.setattr(ca, "nlpsol", capture)
+    _HorizonSolver(model, footprints, config, 2)
+
+
+def test_representative_snapshot_prefers_all_healthy_nmpc_rows():
+    rows = pd.DataFrame([
+        ("preferred", 5, "C_kin", True, 0),
+        ("preferred", 5, "C0_mean", False, 0),
+        ("preferred", 5, "C1", True, 1),
+        ("healthy", 4, "C_kin", False, 0),
+        ("healthy", 4, "C0_mean", "True", "0"),
+        ("healthy", 4, "C1", True, 0),
+        ("healthy_fallback", 6, "C1", True, 0),
+        ("kinematic_only", 5, "C_kin", True, 0),
+    ], columns=["snapshot_id", "sea_state", "controller_mode", "tracking_success", "solver_failures"])
+    preferred = generate_figures._representative_snapshot(rows, {"sea_state": 4})
+    assert preferred["snapshot_id"].unique().tolist() == ["healthy"]
+    assert set(preferred["controller_mode"]) == {"C_kin", "C0_mean", "C1"}
+    assert generate_figures._representative_snapshot(rows, {"sea_state": 5})["snapshot_id"].iat[0] == "healthy_fallback"
+    failed = rows.loc[rows["snapshot_id"].eq("preferred")]
+    assert generate_figures._representative_snapshot(failed, {"sea_state": 5}).equals(failed)
+
+
+def test_equal_pareto_times_use_plain_seconds():
+    fig, ax = plt.subplots()
+    _plot_pareto(ax, pd.DataFrame({"total_time_s": [154.1, 154.1 + 1e-10],
+                                  "peak_rho_crit_window": [.8, .6]}), LABELS["en"])
+    fig.canvas.draw()
+    half = .015 * 154.1
+    assert ax.get_xlim() == pytest.approx((154.1 - half, 154.1 + half))
+    assert ax.xaxis.get_offset_text().get_text() == ""
+    assert all("e" not in label.get_text() and float(label.get_text()) > 100 for label in ax.get_xticklabels())
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.filterwarnings("error:Glyph .* missing from font")
+def test_dense_planning_panels_keep_station_labels_and_show_peak_risk(lang):
+    scene = Scene(box(0., 0., 220., 75.), box(190., 50., 200., 55.))
+    footprints = VehicleFootprints(box(-1., -.9, 2., .9), box(-1., -.8, 2., .8))
+    plan = PlanTrajectory(
+        np.arange(3.), np.array([24., 90., 147.]), np.full(3, 25.),
+        *(np.zeros(3) for _ in range(4)), *(np.empty((3, 0)) for _ in range(3)),
+        np.zeros(3), np.zeros(3),
+    )
+    methods = {
+        "P_flat": PlanResult(True, plan, peak_rho_tilde=.79),
+        "P_env": PlanResult(True, plan, peak_rho_tilde=.68),
+        "P1": PlanResult(True, plan, peak_rho_tilde=.43),
+    }
+    stations = tuple(
+        StationOverlay(f"{prefix}{i + 1:02d}", category, box(x - 5, y - 5, x + 5, y + 5), (x, y))
+        for prefix, category, y, count in (("P", "parking_empty", 53., 16), ("S", "support", 18., 8))
+        for i, x in enumerate(18. + 12. * np.arange(count))
+    )
+    fig = plot_path_planning_results(
+        scene, footprints, binding.build_m0_plant_config(), {45.: methods, -45.: methods},
+        lang=lang, station_overlays=stations, show_key_silhouettes=False,
+    )
+    renderer = _assert_inside_canvas(fig)
+    for deck, summary in (fig.axes[1:3], fig.axes[3:5]):
+        assert {text.get_text() for text in deck.texts} == {station.station_id for station in stations}
+        assert all(text.get_fontsize() == pytest.approx(4.2) for text in deck.texts)
+        assert all(text.get_position()[1] < 18. for text in deck.texts if text.get_text().startswith("S"))
+        bounds = [text.get_window_extent(renderer) for text in deck.texts]
+        assert not any(a.overlaps(b) for a, b in combinations(bounds, 2))
+        table = summary.tables[0]
+        assert table[0, 6].get_text().get_text() == LABELS[lang]["plan_rho"]
+        assert [table[i, 6].get_text().get_text() for i in (1, 2, 3)] == ["0.79", "0.68", "0.43"]
+        for cell in table.get_celld().values():
+            text = cell.get_text().get_window_extent(renderer)
+            area = cell.get_window_extent(renderer)
+            assert area.x0 <= text.x0 <= text.x1 <= area.x1
+            assert area.y0 <= text.y0 <= text.y1 <= area.y1
+    plt.close(fig)
+
+
 @pytest.mark.parametrize(("start", "goal", "save"), [("T03", "P07", False), ("T04", "P08", True)])
 def test_standalone_cli(tmp_path, start, goal, save):
     output = tmp_path / "output"
@@ -396,3 +560,107 @@ def test_standalone_cli(tmp_path, start, goal, save):
     else:
         assert "M1_T03_P07" in result.stdout
         assert not output.exists()
+
+
+MISSION_SUITE = load_json(ROOT / "configs/mission_suite.json")
+PARKING_BAYS = {f"P{index:02d}" for index in range(1, 17)}
+
+
+def test_mission_suite_config_and_heading_jobs():
+    assert MISSION_SUITE["version"] == "1.0"
+    assert binding.load_frozen_scenes()["default_occupied_stations"] == sorted(PARKING_BAYS)
+    args, missions, seeds = run_mission_suite._parse_args([])
+    assert [(m["id"], m["start"], m["goal"]) for m in missions] == [
+        ("R1_T03_P07", "T03", "P07"),
+        ("R2_P07_T04", "P07", "T04"),
+        ("R3_P05_S03", "P05", "S03"),
+        ("R4_S03_T04", "S03", "T04"),
+        ("R5_P02_T02", "P02", "T02"),
+        ("R6_T04_S04", "T04", "S04"),
+    ]
+    assert args.figure_sea_state == 5 and args.dpi == 300
+    assert args.formats == ["png", "pdf"] and args.fast_predictor
+    assert args.snapshot_source == "P_flat"
+    assert args.controllers == ("C_kin", "C0_zoh", "C0_mean", "C1")
+    assert tuple(args.track_a_groups) == ("P_flat+C0_mean", "P_env+C0_mean", "P1+C1")
+    jobs = run_mission_suite._build_jobs(missions, args, seeds, binding.build_planner_config().w_D)
+    assert len({job.trial_id for job in jobs}) == len(jobs) == 84
+    assert {job.sea_state for job in jobs} == {4, 5, 6}
+    reverse = [job for job in jobs if job.chi_deg == -45.]
+    assert len(reverse) == 12 and {job.scene_id for job in reverse} == {"R1_T03_P07"}
+    for job in jobs:
+        assert (job.seed, job.replicate_id, job.t0_s, job.mu) == (seeds[job.sea_state], "r3", 120., .6)
+        if job.track == "Track_B":
+            assert job.snapshot_source == "P_flat"
+
+
+@pytest.mark.parametrize("mission", MISSION_SUITE["missions"], ids=lambda mission: mission["id"])
+def test_mission_suite_corridors_and_active_occupancy(mission):
+    start, goal = mission["start"], mission["goal"]
+    bundle = binding.build_custom_deck_bundle(start, goal)
+    overlays, _, _ = binding.build_custom_station_overlays(start, goal)
+    occupied = [item for item in overlays if item.category == "parking_occupied"]
+    assert {item.station_id for item in occupied} == PARKING_BAYS - {start, goal}
+    island = next(item.polygon for item in overlays if item.category == "island")
+    assert bundle.scene.solids.equals(shapely.union_all([island, *(item.polygon for item in occupied)]))
+    if mission["id"] == "R1_T03_P07":
+        assert bundle.scene_id == "M1_T03_P07"
+        assert {corridor.corridor_id for corridor in bundle.corridors} == {"port_north", "starboard_south"}
+    if mission["id"] == "R3_P05_S03":
+        assert bundle.scene_id == "CUSTOM_P05_S03"
+    cfg = binding.build_planner_config()
+    assert cfg.d_safe == cfg.d_edge == .80
+    assert bundle.corridors
+    for corridor in bundle.corridors:
+        poses = np.concatenate([
+            leg.evaluate(np.linspace(0., leg.length, int(np.ceil(leg.length / .25)) + 1))[0]
+            for leg in (corridor.forward, corridor.reverse)
+        ])
+        exact = bundle.footprints.check_path(bundle.scene, None, poses, config=cfg,
+                                             plant=bundle.plant_config, exact=True)
+        assert exact.feasible
+        solid, edge = _conservative_clearances(bundle.sdf, bundle.footprints, bundle.plant_config, poses)
+        assert solid.min() >= cfg.d_safe and edge.min() >= cfg.d_edge
+
+
+@pytest.mark.filterwarnings("error:Glyph .* missing from font")
+def test_mission_suite_smoke_with_temporary_traces(tmp_path, monkeypatch):
+    output = tmp_path / "suite"
+    saved = run_mission_suite.finalize_figures
+
+    def check_and_save(figures, **options):
+        assert tuple(figures) == FIGURES
+        for figure in figures.values():
+            figure.set_dpi(options["dpi"])
+            _assert_inside_canvas(figure)
+        return saved(figures, **options)
+
+    monkeypatch.setattr(run_mission_suite, "finalize_figures", check_and_save)
+    result = run_mission_suite.run_suite_from_args([
+        "--missions", "R6_T04_S04", "--sea-states", "5", "--workers", "2",
+        "--formats", "png", "--dpi", "150", "--no-save-traces", "--output-dir", str(output),
+    ])
+    trials = pd.read_csv(output / "trials_summary.csv")
+    assert result["table"]["trial_id"].tolist() == trials["trial_id"].tolist()
+    assert trials["scene_id"].unique().tolist() == ["R6_T04_S04"]
+    assert trials["track"].value_counts().to_dict() == {"Track_B": 4, "Track_A": 3}
+    track_b = trials[trials["track"].eq("Track_B")]
+    assert track_b["snapshot_id"].notna().all() and track_b["snapshot_id"].nunique() == 1
+    assert track_b["snapshot_source"].eq("P_flat").all()
+    summary = load_json(output / "mission_summary.json")
+    assert [len(summary["tracks"][track]) for track in ("Track_A", "Track_B")] == [3, 4]
+    summary_track_b = {row["method"]: row for row in summary["tracks"]["Track_B"]}
+    for row in track_b.itertuples():
+        stats = summary_track_b[row.controller_mode]
+        assert stats["trials"] == 1 and stats["tracking_pass_rate"] == float(row.tracking_success)
+        assert stats["peak_rho_wheel"] == pytest.approx(row.peak_rho_wheel)
+    metadata = load_json(output / "environment_metadata.json")
+    assert metadata["heading_batches"][0]["chi_deg"] == 45.
+    assert metadata["n_workers"] == 2
+    assert {path.name for path in output.iterdir()} == {
+        "trials_summary.csv", "mission_summary.md", "mission_summary.json", "environment_metadata.json", "figures",
+    }
+    for name in FIGURES:
+        with Image.open(output / "figures" / "R6_T04_S04" / f"{name}.png") as image:
+            assert image.format == "PNG" and image.width > 500 and image.height > 300
+            image.verify()

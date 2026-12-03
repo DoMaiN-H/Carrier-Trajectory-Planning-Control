@@ -360,6 +360,10 @@ def build_nmpc_config(root: Path = ROOT, **overrides) -> NMPCConfig:
         terminal_pose_weight_scale=float(nmpc["terminal_pose_weight_scale"]),
         ipopt_max_iter=int(nmpc["ipopt_max_iter"]),
         ipopt_tol=float(nmpc["ipopt_tol"]),
+        ipopt_expand=bool(nmpc.get("ipopt_expand", True)),
+        ipopt_mehrotra=bool(nmpc.get("ipopt_mehrotra", False)),
+        gear_speed_tol_m_s=float(nmpc.get("gear_speed_tol_m_s", 0.10)),
+        gear_transition_relax_steps=nmpc.get("gear_transition_relax_steps", 2),
         step_timeout_s=float(nmpc["step_timeout_s"]),
         hold_brake_gain=float(nmpc["hold_brake_gain_N_per_m_s"]),
         mean_decay_s=float(params["tracker_and_baselines"]["C0_mean"]["mean_decay_s"]),
@@ -625,14 +629,16 @@ def _custom_deck_geometry(doc, start, goal, occupied_stations, root, plant, conf
         if occupied_stations is None:
             # Screen by exact clearance first, then audit the rasterized geometry only
             # for nearby aircraft whose disc bounds could be affected by discretization.
-            if not footprints.check_path(Scene(deck, polygon), None, endpoints, config=config,
-                                         plant=plant, exact=True).feasible:
+            # Check each endpoint independently to avoid auditing a sweep between them.
+            local_scene = Scene(deck, polygon)
+            if any(not footprints.check_path(local_scene, None, pose, config=config,
+                                             plant=plant, exact=True).feasible for pose in endpoints):
                 continue
             nearby = np.asarray(shapely.distance(shapely.points(reconstructed.p_M), polygon))
             reach = max(plant.geometry.l_a + np.hypot(d.x, d.y) + d.radius for d in footprints.tractor_discs)
             reach = max(reach, *(np.hypot(d.x, d.y) + d.radius for d in footprints.trailer_discs))
             if np.min(nearby) < reach + config.d_safe + 4 * resolution:
-                local_sdf = Scene(deck, polygon).sdf(resolution)
+                local_sdf = local_scene.sdf(resolution)
                 solid, _ = _conservative_clearances(local_sdf, footprints, plant, endpoints)
                 if np.any(solid < config.d_safe):
                     continue
@@ -649,20 +655,17 @@ def build_custom_deck_bundle(
     start_spec, goal_spec, *, occupied_stations=None, scene_preset=None, planner_w_D=None,
     sdf_resolution=None, plant_config=None, z_deck_override=None, wave_heading_deg=None, root=ROOT,
 ) -> ScenarioBundle:
-    """Reuse a frozen mission or synthesize verified corridors on the full deck."""
-    if scene_preset is None:
-        doc = load_frozen_scenes(root)
-        plant = build_m0_plant_config(root) if plant_config is None else plant_config
-        start = resolve_deck_pose(start_spec, plant, role="start", root=root)
-        goal = resolve_deck_pose(goal_spec, plant, role="goal", root=root)
-        if occupied_stations is None:
-            scene_preset = _frozen_deck_match(doc, start, goal)
+    """Build a custom deck and verify any reusable frozen corridors on it."""
     if scene_preset is not None:
         bundle = build_scenario_bundle(scene_preset, root, sdf_resolution=sdf_resolution,
                                        plant_config=plant_config, z_deck_override=z_deck_override)
         return (bundle if wave_heading_deg is None else
                 replace(bundle, wave_headings_deg=(float(wave_heading_deg),)))
 
+    doc = load_frozen_scenes(root)
+    plant = build_m0_plant_config(root) if plant_config is None else plant_config
+    start = resolve_deck_pose(start_spec, plant, role="start", root=root)
+    goal = resolve_deck_pose(goal_spec, plant, role="goal", root=root)
     resolution = float(doc["default_full_deck_sdf_resolution_m"] if sdf_resolution is None else sdf_resolution)
     if not np.isfinite(resolution) or resolution <= 0:
         raise ValueError("SDF resolution must be positive and finite")
@@ -676,6 +679,35 @@ def build_custom_deck_bundle(
     frame = SurfaceFrame(map_origin=tuple(map(float, origin)))
     headings = (float(load_wave_protocol(root).dir.chi_primary_deg if wave_heading_deg is None else wave_heading_deg),)
     sdf = scene.sdf(resolution)
+    matched = _frozen_deck_match(doc, start, goal) if occupied_stations is None else None
+    if matched is not None:
+        candidates = tuple(
+            build_smooth_corridor_path(
+                start.pose_M, np.asarray(row["forward_knots"], dtype=float),
+                np.array([[0., 0.], [row["reverse_dist_m"], 0.]]),
+                plant.geometry, corridor_id=row["corridor_id"],
+            )
+            for row in load_frozen_corridors(root)[matched]
+        )
+        for corridor in candidates:
+            poses = np.concatenate([
+                leg.evaluate(np.linspace(0., leg.length, int(np.ceil(leg.length / .25)) + 1))[0]
+                for leg in (corridor.forward, corridor.reverse)
+            ])
+            exact = footprints.check_path(scene, None, poses, config=config, plant=plant, exact=True)
+            solid, edge = _conservative_clearances(sdf, footprints, plant, poses)
+            if not (exact.feasible and np.all(solid >= config.d_safe) and np.all(edge >= config.d_edge)):
+                break
+        else:
+            if candidates:
+                preset = doc["scenes"][matched]
+                if wave_heading_deg is None:
+                    headings = tuple(map(float, preset.get("wave_heading_pair_deg", (
+                        preset.get("wave_heading_deg", headings[0]),
+                    ))))
+                return ScenarioBundle(matched, scene, sdf, footprints, plant, frame,
+                                      candidates, float(preset["x_gate_m"]), headings, goal.pose_M, resolution)
+
     corridors, gate = synthesize_corridor_paths(
         scene, sdf, footprints, plant, start.pose_M, goal.pose_M, planner_config=config,
     )
@@ -698,9 +730,6 @@ def build_custom_station_overlays(
     plant = build_m0_plant_config(root) if plant_config is None else plant_config
     start = resolve_deck_pose(start_spec, plant, role="start", root=root)
     goal = resolve_deck_pose(goal_spec, plant, role="goal", root=root)
-    matched = _frozen_deck_match(doc, start, goal) if occupied_stations is None else None
-    if matched is not None:
-        return build_scene_station_overlays(matched, lang=lang, root=root)
     resolution = float(doc["default_full_deck_sdf_resolution_m"] if sdf_resolution is None else sdf_resolution)
     _, _, env, poly_e, occupied = _custom_deck_geometry(
         doc, start, goal, occupied_stations, root, plant, build_planner_config(root), resolution,
