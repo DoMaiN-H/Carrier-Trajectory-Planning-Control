@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from ..config import PlantConfig
 from ..environment.frames import SurfaceFrame
@@ -87,6 +88,31 @@ def _constraint_residual(q, qd, config):
     return _norm_inf(g), _norm_inf(jac @ qd)
 
 
+def _diverging_sway(a: float, b: float, c: float, *, min_first_rad: float = np.deg2rad(2.0),
+                    growth_ratio: float = 1.15, min_third_rad: float = np.deg2rad(5.0)) -> bool:
+    return bool(
+        a * b < 0 and b * c < 0
+        and abs(a) >= min_first_rad
+        and abs(b) >= growth_ratio * abs(a)
+        and abs(c) >= growth_ratio * abs(b)
+        and abs(c) >= min_third_rad
+    )
+
+
+def detect_lateral_sway(angles_rad: ArrayLike, *, min_first_rad: float = np.deg2rad(2.0),
+                        growth_ratio: float = 1.15, min_third_rad: float = np.deg2rad(5.0)) -> bool:
+    """Check consecutive interior turning points for alternating amplitude growth."""
+    angles = np.asarray(angles_rad, dtype=float)
+    slopes = np.diff(angles)
+    moving = np.flatnonzero(slopes)
+    # Compare the slopes on either side of a plateau. Its samples share one angle.
+    slope_signs = np.sign(slopes[moving])
+    extrema = angles[moving[1:][slope_signs[:-1] * slope_signs[1:] < 0]]
+    return any(_diverging_sway(a, b, c, min_first_rad=min_first_rad, growth_ratio=growth_ratio,
+                               min_third_rad=min_third_rad)
+               for a, b, c in zip(extrema, extrema[1:], extrema[2:]))
+
+
 def _articulation_events(state, q, qd, config):
     beta = wrap_angle(q[2] - q[5])
     prev_beta = wrap_angle(state.q[2] - state.q[5])
@@ -99,16 +125,8 @@ def _articulation_events(state, q, qd, config):
     flags = []
     if abs(beta) >= config.beta_limit:
         flags.append("JACKKNIFE" if beta * rate > 0 else "ARTICULATION_LIMIT")
-    if len(extrema) == 3:
-        a, b, c = extrema
-        if (
-            a * b < 0 and b * c < 0
-            and abs(a) >= np.deg2rad(2.0)
-            and abs(b) >= 1.15 * abs(a)
-            and abs(c) >= 1.15 * abs(b)
-            and abs(c) >= np.deg2rad(5.0)
-        ):
-            flags.append("LATERAL_SWAY")
+    if len(extrema) == 3 and _diverging_sway(*extrema):
+        flags.append("LATERAL_SWAY")
     return extrema, flags
 
 

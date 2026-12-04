@@ -37,11 +37,58 @@ class UniTransferConfig:
 
 
 @dataclass(frozen=True)
+class VesselHullConfig:
+    displacement_t: float
+    waterplane_coeff_Cw: float
+    beam_ref_m: float
+    length_ref_m: float
+
+
+@dataclass(frozen=True)
+class HeaveRAOConfig:
+    added_mass_ratio_z: float
+    xi_z: float
+    smith_depth_z_m: float
+    tau_lp_z_s: float
+    gain_z: float
+
+
+@dataclass(frozen=True)
+class PitchRAOConfig:
+    c_theta: float
+    GM_L_m: float
+    added_inertia_ratio_theta: float
+    xi_theta: float
+    smith_length_theta_m: float
+    tau_lp_theta_s: float
+    gain_theta: float
+
+
+@dataclass(frozen=True)
+class RollRAOConfig:
+    c_phi: float
+    GM_T_m: float
+    added_inertia_ratio_phi: float
+    xi_phi: float
+    smith_depth_phi_m: float
+    tau_lp_phi_s: float
+    gain_phi: float
+
+
+@dataclass(frozen=True)
 class DirTransferConfig:
     period_s: float
     dt_s: float
     directional_spread_std_deg: float
     chi_primary_deg: float
+    model_type: str
+    ship_speed_m_s: float
+    gravity_m_s2: float
+    seawater_density_kg_m3: float
+    vessel_hull: VesselHullConfig
+    heave: HeaveRAOConfig
+    pitch: PitchRAOConfig
+    roll: RollRAOConfig
     heave_K: float
     heave_tau_z_s: float
     pitch_K_theta_deg: float
@@ -50,6 +97,31 @@ class DirTransferConfig:
     roll_omega_r_rad_s: float
     roll_zeta_r: float
     roll_tau_roll_lp_s: float
+
+    def __post_init__(self):
+        if self.model_type not in ("carrier_rao", "empirical_legacy"):
+            raise ValueError(f"Unknown directional transfer model {self.model_type!r}")
+        hull, heave, pitch, roll = self.vessel_hull, self.heave, self.pitch, self.roll
+        positive = (
+            self.period_s, self.dt_s, self.gravity_m_s2, self.seawater_density_kg_m3,
+            hull.displacement_t, hull.waterplane_coeff_Cw, hull.beam_ref_m, hull.length_ref_m,
+            heave.xi_z, heave.tau_lp_z_s, pitch.c_theta, pitch.GM_L_m, pitch.xi_theta,
+            pitch.tau_lp_theta_s, roll.c_phi, roll.GM_T_m, roll.xi_phi, roll.tau_lp_phi_s,
+            self.heave_tau_z_s, self.pitch_tau_theta_s, self.roll_omega_r_rad_s,
+            self.roll_zeta_r, self.roll_tau_roll_lp_s,
+        )
+        nonnegative = (
+            self.directional_spread_std_deg, self.ship_speed_m_s,
+            heave.added_mass_ratio_z, heave.smith_depth_z_m, heave.gain_z,
+            pitch.added_inertia_ratio_theta, pitch.smith_length_theta_m, pitch.gain_theta,
+            roll.added_inertia_ratio_phi, roll.smith_depth_phi_m, roll.gain_phi,
+        )
+        if not all(isfinite(value) and value > 0 for value in positive):
+            raise ValueError("Directional transfer periods, vessel dimensions, hydrostatics, and damping must be positive and finite")
+        if not all(isfinite(value) and value >= 0 for value in nonnegative):
+            raise ValueError("Directional spread, ship speed, added ratios, Smith lengths, and RAO gains must be nonnegative and finite")
+        if hull.waterplane_coeff_Cw > 1 or not isfinite(self.chi_primary_deg):
+            raise ValueError("Waterplane coefficient must be at most one and the heading must be finite")
 
 
 @dataclass(frozen=True)
@@ -129,6 +201,7 @@ def _load_wave_protocol(path: Path) -> WaveProtocolConfig:
     protocol = load_json(path)["synthesis_protocol"]
     uni = protocol["legacy_unidirectional_transfer_M_uni"]
     direction = protocol["directional_wave_slope_transfer_M_dir"]
+    legacy = direction["empirical_legacy"]
     dt = float(protocol["dt_s"])
     return WaveProtocolConfig(
         uni=UniTransferConfig(
@@ -138,12 +211,20 @@ def _load_wave_protocol(path: Path) -> WaveProtocolConfig:
             float(uni["pitch"]["K_deg_per_m"]), float(uni["pitch"]["tau_s"]),
         ),
         dir=DirTransferConfig(
-            float(protocol["duration_s"]), dt, float(direction["directional_spread_std_deg"]),
-            float(direction["chi_primary_deg"]), float(direction["heave"]["K"]),
-            float(direction["heave"]["tau_z_s"]), float(direction["pitch"]["K_theta_deg"]),
-            float(direction["pitch"]["tau_theta_s"]), float(direction["roll"]["K_phi_deg"]),
-            float(direction["roll"]["omega_r_rad_s"]), float(direction["roll"]["zeta_r"]),
-            float(direction["roll"]["tau_roll_lp_s"]),
+            period_s=float(protocol["duration_s"]), dt_s=dt,
+            directional_spread_std_deg=float(direction["directional_spread_std_deg"]),
+            chi_primary_deg=float(direction["chi_primary_deg"]), model_type=direction["model_type"],
+            ship_speed_m_s=float(direction["ship_speed_m_s"]), gravity_m_s2=float(direction["gravity_m_s2"]),
+            seawater_density_kg_m3=float(direction["seawater_density_kg_m3"]),
+            vessel_hull=VesselHullConfig(**direction["vessel_hull"]),
+            heave=HeaveRAOConfig(**direction["heave"]),
+            pitch=PitchRAOConfig(**direction["pitch"]),
+            roll=RollRAOConfig(**direction["roll"]),
+            heave_K=float(legacy["heave"]["K"]), heave_tau_z_s=float(legacy["heave"]["tau_z_s"]),
+            pitch_K_theta_deg=float(legacy["pitch"]["K_theta_deg"]),
+            pitch_tau_theta_s=float(legacy["pitch"]["tau_theta_s"]),
+            roll_K_phi_deg=float(legacy["roll"]["K_phi_deg"]), roll_omega_r_rad_s=float(legacy["roll"]["omega_r_rad_s"]),
+            roll_zeta_r=float(legacy["roll"]["zeta_r"]), roll_tau_roll_lp_s=float(legacy["roll"]["tau_roll_lp_s"]),
         ),
         causal_history_window_s=float(protocol["causal_history_window_s"]),
     )

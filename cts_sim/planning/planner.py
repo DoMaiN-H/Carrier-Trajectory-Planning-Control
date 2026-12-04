@@ -59,12 +59,15 @@ class PlannerConfig:
     goal_position_tol: float = 0.35
     goal_angle_tol: float = np.deg2rad(6)
     steering_fractions: tuple[float, ...] = (-1., -0.5, 0., 0.5, 1.)
+    w_peak: float = 0.
+    w_crit_peak: float = 0.
 
     def __post_init__(self):
         positive = (self.dx, self.dy, self.dpsi, self.dbeta, self.dv, self.dt, self.sample_dt,
                     self.accel_max, self.delta_rate_max, self.wait_edge_dt, self.T_max, self.L0, self.T0,
                     self.beta_max, self.rho_plan_max, self.corridor_step_m, *self.primitive_dt)
-        nonnegative = (self.w_L, self.w_T, self.w_G, self.w_D, self.d_safe, self.d_edge,
+        nonnegative = (self.w_L, self.w_T, self.w_G, self.w_D, self.w_peak, self.w_crit_peak,
+                       self.d_safe, self.d_edge,
                        self.max_wait_at_switch, self.capture_radius, self.goal_position_tol, self.goal_angle_tol)
         if (not np.isfinite((*positive, *nonnegative, *self.speed_primitives, *self.steering_fractions)).all()
                 or min(positive) <= 0 or min(nonnegative) < 0 or not self.primitive_dt
@@ -340,6 +343,15 @@ def _edge_cost(trajectory, length, flips, config):
                     config.w_D * trapezoid(trajectory.rho_tilde**2, trajectory.t) / config.T0)
 
 
+def _window_peak(trajectory, start, end):
+    mask = (trajectory.t >= start - 1e-9) & (trajectory.t <= end + 1e-9)
+    return float(np.max(trajectory.rho_tilde[mask], initial=0.))
+
+
+def _with_peak_cost(base, config, peak, critical_peak):
+    return replace(base, risk=base.risk + config.w_peak * peak**2 + config.w_crit_peak * critical_peak**2)
+
+
 def _path_length(trajectory, plant):
     pose = trajectory.pose
     velocity = kinematic_rhs(pose, trajectory.v, trajectory.delta, plant.geometry)
@@ -373,14 +385,13 @@ class _Planner:
                 critical = (switch, switch + H_d)
         length = _path_length(trajectory, self.plant) if length is None else length
         peak = float(np.max(trajectory.rho_tilde))
-        mask = np.zeros(len(trajectory.t), dtype=bool) if critical is None else (
-            (trajectory.t >= critical[0] - 1e-9) & (trajectory.t <= critical[1] + 1e-9)
-        )
+        peak_crit = 0. if critical is None else _window_peak(trajectory, *critical)
+        base = _edge_cost(trajectory, length, flips, self.config)
         return PlanResult(
-            success=True, trajectory=trajectory, cost=_edge_cost(trajectory, length, flips, self.config),
+            success=True, trajectory=trajectory, cost=_with_peak_cost(base, self.config, peak, peak_crit),
             corridor_id=corridor_id, wait_time_switch_s=wait, num_reversals=flips,
             arc_length_m=length, total_time_s=float(trajectory.t[-1] - trajectory.t[0]), peak_rho_tilde=peak,
-            peak_rho_crit_window=float(np.max(trajectory.rho_tilde[mask], initial=0)),
+            peak_rho_crit_window=peak_crit,
             min_solid_clearance_m=collision.solid_clearance, min_deck_edge_margin_m=collision.deck_clearance,
             swept_area_m2=trajectory_swept_area(polygons), checkpoint_logs=tuple(logs),
             solve_time_s=perf_counter() - start_clock,
@@ -700,6 +711,18 @@ class _ScheduleLabel:
     edge: PlanTrajectory | None = None
     wait: float = 0.
     switch_t: float | None = None
+    peak_rho: float = 0.
+    crit_peak_rho: float = 0.
+
+
+def _peak_increment(edge, label, risk, config):
+    peak = max(label.peak_rho, float(np.max(edge.rho_tilde)))
+    critical_peak = label.crit_peak_rho
+    if label.switch_t is not None and risk.H_d > 0. and config.w_crit_peak > 0.:
+        critical_peak = max(critical_peak, _window_peak(edge, label.switch_t, label.switch_t + risk.H_d))
+    delta = (config.w_peak * (peak**2 - label.peak_rho**2)
+             + config.w_crit_peak * (critical_peak**2 - label.crit_peak_rho**2))
+    return delta, peak, critical_peak
 
 
 class HomotopySTDPPlanner(_Planner):
@@ -809,21 +832,35 @@ class HomotopySTDPPlanner(_Planner):
                 for label, edge in self._score_edges(ramp, possible, risk, reference, adhesion):
                     if not _risk_feasible(edge, c):
                         continue
-                    total = label.cost + _edge_cost(edge, ramp[-1], 0, c).total
+                    delta, peak, critical_peak = _peak_increment(edge, label, risk, c)
+                    total = label.cost + _edge_cost(edge, ramp[-1], 0, c).total + delta
                     arrival = edge.t[-1]
                     key = v1, round((arrival - risk.t_c) / c.dt)
                     old = candidates.get(key)
                     if old is None or (total, arrival) < (old.cost, old.t):
                         candidates[key] = _ScheduleLabel(arrival, v1, total, label, edge,
-                                                         label.wait, label.switch_t)
+                                                         label.wait, label.switch_t, peak, critical_peak)
             # In the stationary phase the same future edge risks apply to early
             # and late labels. Keep only the time/cost Pareto frontier per speed.
             labels, pareto = [], {}
             for label in sorted(candidates.values(), key=lambda item: (item.t, item.cost)):
-                if label.t - risk.t_c >= risk.plateau_s:
-                    if label.cost >= pareto.get(label.speed, np.inf) - 1e-12:
-                        continue
-                    pareto[label.speed] = label.cost
+                # An open critical window can still accrue a different peak
+                # for stationary labels with different remaining window lengths.
+                window_open = (c.w_crit_peak > 0. and risk.H_d > 0. and label.switch_t is not None
+                               and label.t <= label.switch_t + risk.H_d + 1e-9)
+                if label.t - risk.t_c >= risk.plateau_s and not window_open:
+                    if c.w_peak == 0.:
+                        if label.cost >= pareto.get(label.speed, np.inf) - 1e-12:
+                            continue
+                        pareto[label.speed] = label.cost
+                    else:
+                        frontier = pareto.setdefault(label.speed, [])
+                        base = label.cost - c.w_peak * label.peak_rho**2
+                        if any(cost <= label.cost + 1e-12 and past <= base + 1e-12 for cost, past in frontier):
+                            continue
+                        frontier[:] = [(cost, past) for cost, past in frontier
+                                       if not (label.cost <= cost and base <= past)]
+                        frontier.append((label.cost, base))
                 labels.append(label)
             if not labels:
                 break
@@ -837,7 +874,9 @@ class HomotopySTDPPlanner(_Planner):
         pose, steer, _, _ = path.reverse.evaluate(0.)
         candidates = []
         for label in labels:
-            candidates.append(_ScheduleLabel(label.t, 0., label.cost, label.parent, label.edge, 0., label.t))
+            switched = _ScheduleLabel(label.t, 0., label.cost, label.parent, label.edge, 0., label.t,
+                                      label.peak_rho, 0.)
+            candidates.append(switched)
             # Waiting is available only while this checkpoint has valid phase information.
             horizon = max(0., risk.t_c + risk.H_d - label.t)
             maximum = min(duration, deadline - label.t, horizon)
@@ -852,8 +891,10 @@ class HomotopySTDPPlanner(_Planner):
                 end = np.searchsorted(local, wait, side="right")
                 edge = evaluated.slice(slice(0, end))
                 if _risk_feasible(edge, c):
-                    cost = label.cost + _edge_cost(edge, 0., 0, c).total
-                    candidates.append(_ScheduleLabel(label.t + wait, 0., cost, label, edge, wait, label.t))
+                    delta, peak, critical_peak = _peak_increment(edge, switched, risk, c)
+                    cost = label.cost + _edge_cost(edge, 0., 0, c).total + delta
+                    candidates.append(_ScheduleLabel(label.t + wait, 0., cost, label, edge, wait, label.t,
+                                                     peak, critical_peak))
         return candidates
 
     def _schedule(self, path, risk, t0, deadline, *, gate=None, forward_start=0., start_speed=0., reverse_only=False):
@@ -892,7 +933,10 @@ class HomotopySTDPPlanner(_Planner):
             if schedule is None:
                 continue
             trajectory, wait, switch = schedule
-            cost = _edge_cost(trajectory, path.arc_length_m, 1, self.config).total
+            base = _edge_cost(trajectory, path.arc_length_m, 1, self.config)
+            peak = float(np.max(trajectory.rho_tilde))
+            critical_peak = _window_peak(trajectory, switch, switch + risk.H_d)
+            cost = _with_peak_cost(base, self.config, peak, critical_peak).total
             schedules.append((cost, path, trajectory, wait, switch))
         for _, path, trajectory, wait, switch in sorted(schedules, key=lambda item: item[0]):
             result = self._result(trajectory, started, corridor_id=path.corridor_id, wait=wait,
@@ -906,13 +950,24 @@ class ThreeCheckpointReplanner:
     """Freeze topology at departure and reschedule only the unexecuted suffix at each event."""
 
     def __init__(self, planner, frame=None, mode=RiskMode.P1, predictor=None, H_d=0., *, dt=0.25, window_s=120.,
-                 quantile: float = 0.90):
+                 quantile: float = 0.90, augment_risk_corridor: bool = False,
+                 risk_corridor_weight: float = 3.0, risk_cache_grid: tuple[int, int, int] = (9, 5, 12),
+                 risk_corridor_max_expansions: int | None = None):
         if not np.isfinite([dt, window_s, H_d]).all() or min(dt, window_s) <= 0 or H_d < 0:
             raise ValueError("Sampling interval and window must be positive and the valid horizon nonnegative")
+        if not np.isfinite(risk_corridor_weight) or risk_corridor_weight < 0.:
+            raise ValueError("Corridor risk weight must be finite and nonnegative")
+        if len(risk_cache_grid) != 3 or any(not isinstance(size, (int, np.integer)) or size < 2
+                                           for size in risk_cache_grid):
+            raise ValueError("The risk cache needs three integer axis sizes of at least two")
         self.planner, self.frame, self.mode = planner, SurfaceFrame() if frame is None else frame, RiskMode(mode)
         self.predictor, self.H_d, self.dt = predictor, H_d, dt
         self.quantile = quantile
         self.window_samples = max(1, round(window_s / dt))
+        self.augment_risk_corridor = augment_risk_corridor
+        self.risk_corridor_weight = risk_corridor_weight
+        self.risk_cache_grid = risk_cache_grid
+        self.risk_corridor_max_expansions = risk_corridor_max_expansions
 
     def _checkpoint_risk(self, motion, t_c):
         # A causal source is invoked only on this explicit, trailing slice.
@@ -945,6 +1000,24 @@ class ThreeCheckpointReplanner:
             raise ValueError("Candidate corridor identifiers must be unique")
         history_count = 0 if self.mode in (RiskMode.P_flat, RiskMode.P_oracle) else self.window_samples
         departure = self._checkpoint_risk(motion, t0)
+        if (self.augment_risk_corridor and paths and self.risk_corridor_weight > 0.
+                and self.mode in (RiskMode.P0, RiskMode.P_env, RiskMode.P1, RiskMode.P_oracle)):
+            from .corridor_synth import synthesize_risk_guided_corridor
+
+            xmin, ymin, xmax, ymax = planner.scene.deck.bounds
+            nx, ny, npsi = self.risk_cache_grid
+            tau = 0. if self.mode in (RiskMode.P0, RiskMode.P_oracle) else None
+            cache = departure.build_spatial_cache(np.linspace(xmin, xmax, nx), np.linspace(ymin, ymax, ny),
+                                                  np.linspace(-np.pi, np.pi, npsi, endpoint=False), tau=tau)
+            corridor, gate = synthesize_risk_guided_corridor(
+                planner.scene, planner.sdf, planner.footprints, planner.plant,
+                paths[0].forward.evaluate(0.)[0], paths[0].goal, cache, planner_config=planner.config,
+                risk_weight=self.risk_corridor_weight, existing_corridors=paths,
+                max_expansions=self.risk_corridor_max_expansions,
+            )
+            if corridor is not None and gate is not None and corridor.corridor_id not in {p.corridor_id for p in paths}:
+                paths = (*paths, corridor)
+                x_gate = gate
         initial = planner.plan(paths, departure, t0=t0, x_gate=x_gate)
         if not initial.success:
             return replace(initial, solve_time_s=perf_counter() - started)

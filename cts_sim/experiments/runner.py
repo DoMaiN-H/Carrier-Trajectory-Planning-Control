@@ -25,7 +25,7 @@ from ..config import (
 )
 from ..control import CKinConfig, ControllerMode, NMPCConfig, run_closed_loop_tracking
 from ..control.nmpc import TrackingResult
-from ..dynamics.plant import Plant
+from ..dynamics.plant import Plant, detect_lateral_sway
 from ..environment.wave_deck import M_dir
 from ..planning import (
     CheckpointLog, CorridorSafeBoxes, HomotopySTDPPlanner, PlanCost,
@@ -40,6 +40,7 @@ from ..prediction import (
 from ..scenarios import ScenarioBundle
 from ..prediction.predictors import ZeroMeanPredictor
 from ..prediction.validation import _benchmark, _origins, _select_var
+from ..scenario_binding import load_frozen_params
 
 
 TRACK_A_GROUPS = ("P_flat+C0_mean", "P0+C0_mean", "P_env+C0_mean", "P1+C0_mean",
@@ -252,8 +253,15 @@ def _plan_trial(bundle, spec, *, planner_config, predictor, H_d, sea_states, fro
     sdf = bundle.sdf if bundle.sdf is not None else bundle.scene.sdf(bundle.sdf_resolution)
     config = replace(planner_config, w_D=spec.w_D)
     planner = HomotopySTDPPlanner(bundle.scene, plant, bundle.footprints, config, sdf=sdf)
+    rg = load_frozen_params()["planner_hybrid_astar"].get("risk_guided_corridor", {})
+    augment = (bool(rg.get("enabled_for_custom_scenes", False)) and bundle.scene_id.startswith("CUSTOM_")
+               and mode in (RiskMode.P0, RiskMode.P_env, RiskMode.P1))
     replanner = ThreeCheckpointReplanner(planner, frame, mode, predictor, H_d,
-                                        dt=history_dt, window_s=history_window_s, quantile=risk_quantile)
+                                        dt=history_dt, window_s=history_window_s, quantile=risk_quantile,
+                                        augment_risk_corridor=augment,
+                                        risk_corridor_weight=float(rg.get("risk_weight", 3.0)),
+                                        risk_cache_grid=tuple(int(v) for v in rg.get("cache_grid", (9, 5, 12))),
+                                        risk_corridor_max_expansions=int(rg.get("max_expansions", 3000)))
     plan = replanner.plan(bundle.corridors, plan_motion, x_gate=bundle.x_gate, t0=spec.t0_s)
     return plan, mode, plant, frame, motion, sdf
 
@@ -348,8 +356,8 @@ def _track(record, stage, plan, snapshot, motion, *, nmpc_config, ckin_config, p
                  "deck_violated", "hold_failed", "solver_failures", "terminal_e_p_m",
                  "terminal_e_psi_deg", "terminal_passed"):
         setattr(record, name, getattr(result, name))
-    record.instability_flag = any({"JACKKNIFE", "LATERAL_SWAY"}.intersection(flags)
-                                  for flags in result.plant_flags)
+    record.instability_flag = (any("JACKKNIFE" in flags for flags in result.plant_flags)
+                               or detect_lateral_sway(result.e_beta_rad))
     record.failure_category = result.failure_category or ("INSTABILITY" if record.instability_flag else None)
     record.tracking_success = record.failure_category is None
     record.e_rms_norm = _rms(result.error_norm)

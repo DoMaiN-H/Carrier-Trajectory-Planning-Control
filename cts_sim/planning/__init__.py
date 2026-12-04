@@ -7,7 +7,7 @@ from .planner import (
     PlannerConfig, ThreeCheckpointReplanner, TimeExpandedHybridAStar, VehicleFootprints, build_smooth_corridor_path,
 )
 from .risk_field import AdhesionRisk, AdhesionRiskEvaluator, RiskMode, SpatialRiskCache
-from .corridor_synth import synthesize_corridor_paths
+from .corridor_synth import synthesize_corridor_paths, synthesize_risk_guided_corridor
 
 _STAGE2_EXPORTS = (
     "CorridorSafeBoxes", "ReferenceSnapshot", "Stage2Config", "Stage2CorridorNLP", "compute_corridor_safe_boxes",
@@ -27,6 +27,6 @@ __all__ = [
     "AdhesionRisk", "AdhesionRiskEvaluator", "CheckpointLog", "CorridorPath", "HomotopySTDPPlanner",
     "PlanCost", "PlanResult", "PlanTrajectory", "PlannerConfig", "RiskMode", "SpatialRiskCache",
     "ThreeCheckpointReplanner", "TimeExpandedHybridAStar", "VehicleFootprints", "build_smooth_corridor_path",
-    "synthesize_corridor_paths",
+    "synthesize_corridor_paths", "synthesize_risk_guided_corridor",
     *_STAGE2_EXPORTS,
 ]

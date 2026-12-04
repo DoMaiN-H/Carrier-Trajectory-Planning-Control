@@ -220,12 +220,20 @@
     "T_max_s": 240.0,
     "cost": {
       "w_D_default": 1.0,
+      "w_peak_default": 1.0,
+      "w_crit_peak_default": 1.2,
       "L0_m": 100.0,
       "T0_s": 100.0,
       "w_L": 1.0,
       "w_T": 1.0,
       "w_G": 0.15,
       "w_D_candidates": [0.0, 0.5, 1.0, 2.0, 5.0]
+    },
+    "risk_guided_corridor": {
+      "enabled_for_custom_scenes": true,
+      "risk_weight": 3.0,
+      "cache_grid": [9, 5, 12],
+      "max_expansions": 3000
     }
   },
   "stage2_nlp": {

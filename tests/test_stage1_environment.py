@@ -1,4 +1,4 @@
-from dataclasses import FrozenInstanceError, astuple
+from dataclasses import FrozenInstanceError, astuple, replace
 
 import numpy as np
 import pytest
@@ -6,9 +6,10 @@ from shapely.geometry import Polygon, box
 
 from cts_sim.config import (
     SeaState, load_civil_motion_observations, load_deck_motion, load_sea_states,
-    load_wave_elevation, load_wave_test_seeds, motion_samples_si,
+    load_wave_elevation, load_wave_protocol, load_wave_test_seeds, motion_samples_si,
 )
 from cts_sim.environment import DeckState, M_dir, M_uni
+from cts_sim.environment.wave_deck import carrier_rao_natural_frequencies
 from cts_sim.environment.frames import (
     SurfaceFrame, body_to_deck, deck_to_body, effective_acceleration, right_aft_to_body, rotation_id,
 )
@@ -52,20 +53,67 @@ def test_m_uni_all_twelve_archived_series():
         assert np.max(np.abs(samples[:, 1:] - reference[:, 1:])) < 1e-7
 
 
-@pytest.mark.parametrize("level", [3, 4, 5, 6])
-def test_directional_rms_and_correlation_reversal(level):
-    sea = load_sea_states()[level]
-    seeds = load_wave_test_seeds()["sea_states"][str(level)]
-    for replicate in ("r1", "r2"):
-        samples = [M_dir(sea, seeds[replicate], np.deg2rad(chi)).sample_grid()[1]
+@pytest.mark.parametrize("replicate", ["r1", "r2"])
+def test_directional_rms_and_correlation_reversal(replicate):
+    seas = load_sea_states()
+    seeds = load_wave_test_seeds()["sea_states"]
+    rms_by_level = []
+    for level in (3, 4, 5, 6):
+        samples = [M_dir(seas[level], seeds[str(level)][replicate], np.deg2rad(chi)).sample_grid()[1]
                    for chi in (45, -45)]
         np.testing.assert_array_equal(samples[0][:, [0, 1, 4, 7]], samples[1][:, [0, 1, 4, 7]])
+        maxima = (2.5, 1.5, 1.0) if level <= 5 else (4.0, 2.0, 1.5)
+        rms_by_heading = []
         for direction, signal in zip((1, -1), samples):
-            roll, pitch, heave_rate = np.sqrt(np.mean(signal[:, [2, 3, 4]]**2, axis=0))
-            assert 0 < roll < np.deg2rad(2.5)
-            assert 0 < pitch < np.deg2rad(1.5)
-            assert 0 < heave_rate < 1.0
+            rms = np.sqrt(np.mean(signal[:, [2, 3, 4]]**2, axis=0))
+            rms[:2] = np.rad2deg(rms[:2])
+            assert np.all((0 < rms) & (rms < maxima))
             assert direction * np.corrcoef(signal[:, 8], signal[:, 9])[0, 1] > 0
+            rms_by_heading.append(rms)
+        rms_by_level.append(rms_by_heading)
+    assert np.all(np.diff(rms_by_level, axis=0) > 0)
+
+
+def test_carrier_rao_physics_encounter_shift_and_legacy_fallback():
+    protocol = load_wave_protocol().dir
+    assert protocol.model_type == "carrier_rao"
+    beam = np.sqrt(0.85) * 30.5
+    length = np.sqrt(0.85) * 265.0
+    expected = np.sqrt([
+        9.81 * 4.2 / (1.10 * (0.33 * beam)**2),
+        9.81 * 431.2 / (2.0 * (0.24 * length)**2),
+        1025.0 * 9.81 * length * beam / (1.80 * 7.0e7),
+    ])
+    np.testing.assert_allclose(carrier_rao_natural_frequencies(protocol), expected, rtol=1e-14)
+
+    sea, seed = load_sea_states()[5], load_wave_test_seeds()["sea_states"]["5"]["r1"]
+    stationary = replace(protocol, ship_speed_m_s=0.0)
+    for angle in (0, 45, 90):
+        chi = np.deg2rad(angle)
+        still, moving = (M_dir(sea, seed, chi, protocol=config).sample_grid()[1]
+                         for config in (stationary, protocol))
+        for samples in (still, moving):
+            # A single Rayleigh realization need only match the configured Hs in expectation.
+            assert 4 * np.std(samples[:, 0]) == pytest.approx(sea.height, rel=0.10)
+        if angle < 90:
+            assert np.std(moving[:, 4]) / np.std(moving[:, 1]) > np.std(still[:, 4]) / np.std(still[:, 1])
+        else:
+            np.testing.assert_array_equal(still, moving)
+
+    chi = np.deg2rad(135)
+    following = M_dir(sea, seed, chi, protocol=protocol)
+    below_cutoff = 1 + 4 * protocol.ship_speed_m_s * np.cos(chi) / protocol.gravity_m_s2 * following.omega > 1e-6
+    assert np.isfinite(following.sample_grid()[1]).all()
+    assert np.isfinite(following.derivatives).all()
+    assert np.any(following.derivatives[below_cutoff, 0, 0] != 0)
+    assert np.any(~below_cutoff)
+    np.testing.assert_array_equal(following.derivatives[~below_cutoff], 0)
+
+    legacy = replace(protocol, model_type="empirical_legacy")
+    legacy_a = M_dir(sea, seed, np.pi / 4, protocol=legacy).sample_grid()[1]
+    legacy_b = M_dir(sea, seed, np.pi / 4, protocol=legacy).sample_grid()[1]
+    np.testing.assert_array_equal(legacy_a, legacy_b)
+    assert not np.array_equal(legacy_a, M_dir(sea, seed, np.pi / 4).sample_grid()[1])
 
 
 def test_exact_interpolation_periodicity_and_channel_isolation():

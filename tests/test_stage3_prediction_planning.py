@@ -1,4 +1,4 @@
-from dataclasses import fields
+from dataclasses import fields, replace
 
 import numpy as np
 import pytest
@@ -6,7 +6,7 @@ from numpy.polynomial import Polynomial
 from scipy.integrate import cumulative_trapezoid, trapezoid
 from scipy.spatial.distance import cdist
 from shapely import union_all
-from shapely.geometry import box
+from shapely.geometry import Polygon, box
 
 from cts_sim.config import Articulation, Body, PlantConfig, load_sea_states, load_wave_test_seeds
 from cts_sim.dynamics.inverse_dynamics import evaluate_inverse_dynamics_batch
@@ -18,6 +18,7 @@ from cts_sim.planning import (
     AdhesionRiskEvaluator, HomotopySTDPPlanner, PlannerConfig, RiskMode, ThreeCheckpointReplanner,
     TimeExpandedHybridAStar, VehicleFootprints, build_smooth_corridor_path,
 )
+from cts_sim.planning.planner import _ScheduleLabel
 from cts_sim.prediction import (
     ConditionalDeckDistribution, DampedHoldPredictor, DirectVARPredictor, OnlineAdaptiveRidgeVAR,
     RBFKELMPredictor, RecursiveVARPredictor, WienerSpectralPredictor, ZOHPredictor, ZeroMeanPredictor,
@@ -367,6 +368,75 @@ def test_checkpoint_future_mutation_is_bit_identical_for_every_causal_mode(singl
             assert getattr(after.trajectory, item.name).tobytes() == getattr(baseline.trajectory, item.name).tobytes()
 
 
+def test_peak_cost_telescopes_and_preserves_crest_avoidance_wait(single_corridor):
+    original, path, frame, motion, predictor = single_corridor
+    assert PlannerConfig().w_peak == PlannerConfig().w_crit_peak == 0.
+    config = replace(original.config, w_peak=1., w_crit_peak=1.2)
+
+    def plan(cfg):
+        planner = HomotopySTDPPlanner(original.scene, original.plant, original.footprints, cfg, sdf=original.sdf)
+        result = ThreeCheckpointReplanner(planner, frame, RiskMode.P1, predictor, H_d=6.).plan(
+            path, motion, x_gate=20., t0=3.,
+        )
+        assert result.success, result.failure_reason
+        return result
+
+    baseline = plan(original.config)
+    weighted = plan(config)
+    assert weighted.wait_time_switch_s > baseline.wait_time_switch_s
+    assert weighted.peak_rho_crit_window < baseline.peak_rho_crit_window
+    trajectory = weighted.trajectory
+    switch = weighted.checkpoint_logs[-1].t_c
+    window = (trajectory.t >= switch - 1e-9) & (trajectory.t <= switch + 6. + 1e-9)
+    running_peak_sq = np.maximum.accumulate(trajectory.rho_tilde)**2
+    running_critical_sq = np.maximum.accumulate(np.where(window, trajectory.rho_tilde, 0.))**2
+    deltas = np.diff(config.w_peak * running_peak_sq + config.w_crit_peak * running_critical_sq, prepend=0.)
+    integrated_risk = config.w_D * trapezoid(trajectory.rho_tilde**2, trajectory.t) / config.T0
+    assert weighted.cost.risk == pytest.approx(integrated_risk + deltas.sum())
+    assert deltas.sum() == pytest.approx(config.w_peak * weighted.peak_rho_tilde**2
+                                        + config.w_crit_peak * weighted.peak_rho_crit_window**2)
+
+
+def test_stationary_frontier_keeps_wait_with_lower_base_cost(single_corridor):
+    original, path, _, _, _ = single_corridor
+    cfg = replace(original.config, w_peak=1., w_crit_peak=1.2)
+    planner = HomotopySTDPPlanner(original.scene, original.plant, original.footprints, cfg, sdf=original.sdf)
+    risk = AdhesionRiskEvaluator(planner.plant, H_d=6.)
+    # Both windows have closed. The later label has a higher cost so far,
+    # but can overtake the earlier label if a common future edge sets a new peak.
+    earlier = _ScheduleLabel(20., 1., .35, switch_t=10., peak_rho=.3, crit_peak_rho=.4)
+    waiting = _ScheduleLabel(21., 1., .45, wait=1., switch_t=10., peak_rho=.6, crit_peak_rho=.2)
+    frontier = planner._advance(path.reverse, [earlier, waiting], 0., 5., None, risk, 100., True)
+    assert [label.wait for label in frontier] == [0., 1.]
+    assert frontier[1].crit_peak_rho < frontier[0].crit_peak_rho
+
+
+def test_risk_guided_corridor_uses_only_checkpoint_history(single_corridor):
+    original, _, frame, motion, predictor = single_corridor
+    plant_config = original.plant.with_overrides(mu=.6)
+    scene = Scene(box(0, 0, 100, 60), Polygon())
+    planner = HomotopySTDPPlanner(scene, plant_config, original.footprints, original.config)
+    path = build_smooth_corridor_path([16., 30., 0., 0.], [(0., 0.), (54., 0.)],
+                                      [(0., 0.), (24., 0.)], plant_config)
+    replanner = ThreeCheckpointReplanner(planner, frame, RiskMode.P1, predictor, H_d=6.,
+                                         augment_risk_corridor=True)
+    baseline = replanner.plan(path, motion, x_gate=35., t0=3.)
+    assert baseline.success and baseline.corridor_id == "risk_guided"
+    checkpoints = iter(log.t_c for log in baseline.checkpoint_logs)
+
+    def mutated_future(times):
+        cutoff = next(checkpoints)
+        assert times[-1] == cutoff and np.all(times <= cutoff)
+        return np.where(times[:, None] <= cutoff, motion.sample_at(times), 100.)
+
+    after = replanner.plan(path, mutated_future, x_gate=35., t0=3.)
+    assert after.success and after.checkpoint_logs == baseline.checkpoint_logs
+    assert after.corridor_id == baseline.corridor_id
+    for item in fields(baseline.trajectory):
+        assert getattr(after.trajectory, item.name).tobytes() == getattr(baseline.trajectory, item.name).tobytes()
+    assert next(checkpoints, None) is None
+
+
 def two_corridor_lane(config, lateral, name, enter, exit_width):
     """Convert a smooth trailer centreline into steering for the coaxial hitch fixture."""
     model = config.geometry
@@ -405,7 +475,7 @@ def test_directional_wave_reverses_selected_corridor_using_only_departure_histor
     scene = Scene(box(0, 0, 220, 80), union_all([
         box(113, 32, 147, 48), box(153, 34, 155, 46), box(155, 34, 175, 35), box(155, 45, 175, 46),
     ]))
-    frame = SurfaceFrame((164., 40., -20.))
+    frame = SurfaceFrame((60., 40., -20.))
     planner = HomotopySTDPPlanner(scene, config, footprints(),
                                  PlannerConfig(accel_max=0.18, corridor_step_m=15., sample_dt=0.75))
     port = two_corridor_lane(config, 18., "port", 42., 37.)
@@ -417,7 +487,7 @@ def test_directional_wave_reverses_selected_corridor_using_only_departure_histor
     assert all(result.success for result in flat)
     for angle, expected in ((45, "starboard"), (-45, "port")):
         # Amplify the generic directional realization to exercise the risk constraint.
-        motion = directional_wave(4, "r1", angle, height_factor=2.46)
+        motion = directional_wave(5, "r1", angle, height_factor=1.045)
         history = motion_history(motion, 0.)
         predictor = DirectVARPredictor(12, 0.001, 24).fit(history)
         env = AdhesionRiskEvaluator(config, frame, "P_env", history)

@@ -23,15 +23,25 @@
     "directional_wave_slope_transfer_M_dir": {
       "purpose": "主实验方向短峰波浪坡度 + 舰船横摇共振模型",
       "amplitude_sampling": "rayleigh_random_complex_gaussian_tucker1984",
-      "amplitude_formula": "sqrt(2 * S(omega_n) * domega * E_n), E_n ~ Exp(1)",
+      "model_type": "carrier_rao",
+      "amplitude_formula": "sqrt(2 * S_encounter(omega_e_n) * domega_e * E_n), E_n ~ Exp(1)",
       "directional_spread_std_deg": 22.0,
       "chi_primary_deg": 45.0,
       "chi_reversal_deg": -45.0,
       "chi_sensitivity_deg": [0.0, 45.0, -45.0, 90.0],
       "stanag_4154_rms_reference": {"roll_deg": 2.5, "pitch_deg": 1.5, "heave_vel_m_s": 1.0},
-      "heave": {"type": "elevation_lowpass", "K": 0.75, "tau_z_s": 0.95},
-      "pitch": {"type": "longitudinal_slope_bandpass", "K_theta_deg": 1.95, "tau_theta_s": 1.05},
-      "roll": {"type": "transverse_slope_underdamped_resonance", "K_phi_deg": 1.65, "omega_r_rad_s": 0.55, "zeta_r": 0.18, "tau_roll_lp_s": 0.80}
+      "ship_speed_m_s": 5.144,
+      "gravity_m_s2": 9.81,
+      "seawater_density_kg_m3": 1025.0,
+      "vessel_hull": {"displacement_t": 70000.0, "waterplane_coeff_Cw": 0.85, "beam_ref_m": 30.5, "length_ref_m": 265.0},
+      "heave": {"added_mass_ratio_z": 0.80, "xi_z": 0.15, "smith_depth_z_m": 10.5, "tau_lp_z_s": 0.65, "gain_z": 1.0},
+      "pitch": {"c_theta": 0.24, "GM_L_m": 431.2, "added_inertia_ratio_theta": 1.0, "xi_theta": 0.25, "smith_length_theta_m": 15.0, "tau_lp_theta_s": 0.85, "gain_theta": 1.0},
+      "roll": {"c_phi": 0.33, "GM_T_m": 4.2, "added_inertia_ratio_phi": 0.10, "xi_phi": 0.10, "smith_depth_phi_m": 6.0, "tau_lp_phi_s": 0.65, "gain_phi": 1.0},
+      "empirical_legacy": {
+        "heave": {"type": "elevation_lowpass", "K": 0.75, "tau_z_s": 0.95},
+        "pitch": {"type": "longitudinal_slope_bandpass", "K_theta_deg": 1.95, "tau_theta_s": 1.05},
+        "roll": {"type": "transverse_slope_underdamped_resonance", "K_phi_deg": 1.65, "omega_r_rad_s": 0.55, "zeta_r": 0.18, "tau_roll_lp_s": 0.80}
+      }
     }
   },
   "split_policy": {

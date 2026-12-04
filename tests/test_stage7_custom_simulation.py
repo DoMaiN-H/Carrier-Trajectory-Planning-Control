@@ -1,6 +1,6 @@
 """Standalone simulation, configuration bindings, and publication outputs."""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 import io
 from itertools import combinations
 import json
@@ -31,7 +31,8 @@ from cts_sim.environment.wave_deck import M_dir, M_uni
 from cts_sim.experiments import finalize_figures, plot_tracking_control_response
 from cts_sim.experiments import runner
 from cts_sim.experiments.plotting import LABELS, StationOverlay, _plot_pareto, plot_path_planning_results
-from cts_sim.planning import PlanResult, PlanTrajectory, VehicleFootprints
+from cts_sim.planning import AdhesionRiskEvaluator, PlanResult, PlanTrajectory, SpatialRiskCache, VehicleFootprints
+from cts_sim.planning import corridor_synth
 from cts_sim.planning.corridor_synth import _conservative_clearances
 from scripts import generate_figures, run_mission_suite, run_simulation
 
@@ -120,14 +121,15 @@ def test_protocol_uses_configuration_and_generators_honor_overrides(tmp_path):
     assert protocol.uni.pitch_K_deg_per_m == uni["pitch"]["K_deg_per_m"]
     assert protocol.dir.directional_spread_std_deg == direction["directional_spread_std_deg"]
     assert protocol.dir.chi_primary_deg == direction["chi_primary_deg"]
-    assert protocol.dir.heave_tau_z_s == direction["heave"]["tau_z_s"]
-    assert protocol.dir.pitch_K_theta_deg == direction["pitch"]["K_theta_deg"]
-    assert protocol.dir.roll_omega_r_rad_s == direction["roll"]["omega_r_rad_s"]
-    assert protocol.dir.roll_zeta_r == direction["roll"]["zeta_r"]
+    assert protocol.dir.model_type == direction["model_type"] == "carrier_rao"
+    for key in ("ship_speed_m_s", "gravity_m_s2", "seawater_density_kg_m3"):
+        assert getattr(protocol.dir, key) == direction[key]
+    for key in ("vessel_hull", "heave", "pitch", "roll"):
+        assert asdict(getattr(protocol.dir, key)) == direction[key]
     defaults["legacy_compatible_prefix_s"] = 60.
     defaults["duration_s"] = 90.
     uni["heave"]["K"] = 0.
-    direction["roll"]["K_phi_deg"] = 0.
+    direction["roll"]["gain_phi"] = 0.
     override = tmp_path / "wave_protocol_override.json"
     override.write_text(json.dumps(doc), encoding="utf-8")
     custom = load_wave_protocol(path=override)
@@ -137,8 +139,54 @@ def test_protocol_uses_configuration_and_generators_honor_overrides(tmp_path):
     assert unidirectional.period == 60.
     assert directional.period == 90.
     assert np.all(unidirectional.sample_at([1., 2.])[:, 0] == 0.)
-    assert np.all(directional.sample_at([1., 2.])[:, 1] == 0.)
+    assert np.all(directional.sample_at([1., 2.])[:, [1, 4, 7]] == 0.)
     assert np.any(directional.sample_at([1., 2.])[:, 0] != 0.)
+
+
+def test_directional_protocol_rejects_invalid_physical_parameters():
+    protocol = load_wave_protocol().dir
+    for override in (
+        {"model_type": "unknown"}, {"period_s": 0.0}, {"ship_speed_m_s": -1.0},
+        {"vessel_hull": replace(protocol.vessel_hull, displacement_t=0.0)},
+        {"heave": replace(protocol.heave, xi_z=0.0)}, {"roll_omega_r_rad_s": 0.0},
+    ):
+        with pytest.raises(ValueError):
+            replace(protocol, **override)
+
+
+@pytest.mark.parametrize(("errors_deg", "flags", "unstable"), [
+    ([0.0, 0.4, -0.6, 0.8, -0.2, 0.0], ("LATERAL_SWAY",), False),
+    ([0.0, 3.0, -4.0, 5.5, 0.0, 0.0], (), True),
+    ([0.0] * 6, ("JACKKNIFE",), True),
+], ids=["intentional-s-bend", "diverging-error", "jackknife-at-zero-error"])
+def test_track_classifies_closed_loop_instability(monkeypatch, errors_deg, flags, unstable):
+    zeros = np.zeros(6)
+    beta = np.deg2rad([0., -40., 2., -39., 40., 0.])
+    beta_ref = beta - np.deg2rad(errors_deg)
+    result = SimpleNamespace(
+        e_beta_rad=beta - beta_ref, plant_flags=((), flags, (), (), (), ()),
+        min_solid_clearance_m=1.0, min_deck_edge_margin_m=1.0, offload_events=0,
+        collided=False, deck_violated=False, hold_failed=False, solver_failures=0,
+        terminal_e_p_m=0.005, terminal_e_psi_deg=0.0, terminal_passed=True, failure_category=None,
+        error_norm=zeros, e_perp_m=zeros, e_parallel_m=zeros, e_psi_rad=zeros,
+        xi_norm=zeros, eta_norm=zeros, solve_time_s=zeros,
+    )
+    monkeypatch.setattr(runner, "run_closed_loop_tracking", lambda *args, **kwargs: result)
+    monkeypatch.setattr(runner, "_MeasuredPlant", lambda *_: SimpleNamespace(adhesion=[(0., 0.1)]))
+    spec = runner.TrialSpec("test", "test", "S1", "test", "P_flat", "C0_mean", 5,
+                            "r3", 123, 45., 120., .6, 1.)
+    record = runner._trial_record(spec)
+    stage = SimpleNamespace(plant=None, model=SimpleNamespace(frame=None), scene=None, footprints=None)
+    snapshot = SimpleNamespace(t=np.arange(6.), phase=np.full(6, "forward"))
+    returned = runner._track(
+        record, stage, SimpleNamespace(checkpoint_logs=[]), snapshot, None,
+        nmpc_config=None, ckin_config=None, predictor=None, H_d=6., history_dt=.25, history_window_s=120.,
+    )
+    assert returned is result
+    assert record.terminal_passed
+    assert record.instability_flag is unstable
+    assert record.failure_category == ("INSTABILITY" if unstable else None)
+    assert record.tracking_success is (not unstable)
 
 
 def test_predictor_corridor_and_plant_config_bindings(monkeypatch):
@@ -621,6 +669,64 @@ def test_mission_suite_corridors_and_active_occupancy(mission):
         assert exact.feasible
         solid, edge = _conservative_clearances(bundle.sdf, bundle.footprints, bundle.plant_config, poses)
         assert solid.min() >= cfg.d_safe and edge.min() >= cfg.d_edge
+
+
+def test_ss5_planning_synthesizes_risk_guided_corridor_and_avoids_crest(monkeypatch):
+    settings = binding.load_frozen_params()["planner_hybrid_astar"]
+    cfg = binding.build_planner_config()
+    assert cfg.w_peak == settings["cost"]["w_peak_default"] == 1.
+    assert cfg.w_crit_peak == settings["cost"]["w_crit_peak_default"] == 1.2
+    _, missions, seeds = run_mission_suite._parse_args(["--sea-states", "5"])
+    missions = {mission["id"]: mission for mission in missions}
+    predictor, horizon = runner.fit_deck_predictor_9d(5, 45.)
+    synthesized = []
+    synthesize = corridor_synth.synthesize_risk_guided_corridor
+
+    def capture(scene, sdf, footprints, plant, start, goal, cache, **kwargs):
+        assert isinstance(cache, SpatialRiskCache)
+        assert cache.rho_tilde.shape == tuple(settings["risk_guided_corridor"]["cache_grid"])
+        candidate, gate = synthesize(scene, sdf, footprints, plant, start, goal, cache, **kwargs)
+        synthesized.append((candidate, gate))
+        return candidate, gate
+
+    monkeypatch.setattr(corridor_synth, "synthesize_risk_guided_corridor", capture)
+
+    def evaluate(mission, modes):
+        route = missions[mission]
+        bundle = binding.build_custom_deck_bundle(route["start"], route["goal"])
+        for mode in modes:
+            trial = runner.TrialSpec(mission, "Track_A", bundle.scene_id, mode, mode, "C0_mean",
+                                     5, "r3", seeds[5], 45., 120., .6, cfg.w_D)
+            plan, _, plant, frame, motion, _ = runner._plan_trial(
+                bundle, trial, planner_config=cfg, predictor=predictor, H_d=horizon, sea_states=None, frozen=False,
+                history_dt=runner._HISTORY_DT, history_window_s=runner._HISTORY_S,
+                risk_quantile=runner._PREDICTOR_DEFAULTS.causal_envelope_quantile,
+            )
+            assert plan.success, plan.failure_reason
+            yield plan, plant, frame, motion
+
+    modes = ("P_env", "P1")
+    flat, env, p1 = [plan for plan, *_ in evaluate("R5_P02_T02", ("P_flat", *modes))]
+    assert flat.corridor_id != "risk_guided"
+    assert env.corridor_id == p1.corridor_id == "risk_guided"
+    assert len(synthesized) == 2
+    for candidate, gate in synthesized:
+        assert candidate is not None and candidate.corridor_id == "risk_guided"
+        assert 0. < candidate.turn_gate(gate) < candidate.forward.length
+
+    outcomes = []
+    for plan, plant, frame, motion in evaluate("R1_T03_P07", modes):
+        trajectory = plan.trajectory
+        switch = plan.checkpoint_logs[-1].t_c
+        window = (trajectory.t >= switch - 1e-9) & (trajectory.t <= switch + horizon + 1e-9)
+        oracle = AdhesionRiskEvaluator(plant, frame, "P_oracle", trajectory=motion)
+        realized = oracle.evaluate(trajectory.t[window], trajectory.q[window], trajectory.qd[window],
+                                   trajectory.qdd[window], trajectory.delta[window])
+        outcomes.append((plan, realized.rho_tilde.max()))
+    assert len(synthesized) == 2
+    (env, realized_env), (p1, realized_p1) = outcomes
+    assert env.wait_time_switch_s == 0. < p1.wait_time_switch_s
+    assert realized_p1 < realized_env
 
 
 @pytest.mark.filterwarnings("error:Glyph .* missing from font")

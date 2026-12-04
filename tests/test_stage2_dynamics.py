@@ -13,8 +13,8 @@ from cts_sim.dynamics.kinematics import (
     independent_to_generalized, kinematic_rhs, left, reconstruct_pose,
 )
 from cts_sim.dynamics.plant import (
-    Plant, PlantState, _articulation_events, dynamics_terms, generalized_tire_force, hitch_constraints,
-    mass_diagonal, project_manifold, solve_kkt, wheel_contacts,
+    Plant, PlantState, _articulation_events, detect_lateral_sway, dynamics_terms, generalized_tire_force,
+    hitch_constraints, mass_diagonal, project_manifold, solve_kkt, wheel_contacts,
 )
 from cts_sim.dynamics.tire_load import (
     distribute_wheel_forces, minimax_longitudinal, relaxed_slip_step, slip_angle, static_normal_loads,
@@ -51,6 +51,20 @@ def test_lateral_sway_requires_amplitude_and_growth(config, extrema_deg, expecte
 
     assert extrema == pytest.approx((a, b, c))
     assert ("LATERAL_SWAY" in flags) == expected_sway
+
+
+@pytest.mark.parametrize(("series_deg", "expected"), [
+    ([0, 3, -4, 5.5, 0], True),
+    ([0, 3, 3, 1, 1, -4, -4, 5.5, 5.5, 1], True),
+    ([0, 0.4, -0.6, 0.8, 0], False),
+    ([0, 3, -3.4, 5.5, 0], False),
+    ([0, 3, -4, 4.9, 0], False),
+    ([0, 3, -4, 5.5, 5.5], False),
+    ([0, 0, 0], False),
+    ([], False),
+])
+def test_detect_lateral_sway_from_sampled_turning_points(series_deg, expected):
+    assert detect_lateral_sway(np.deg2rad(series_deg)) is expected
 
 
 def test_coaxial_straight_and_signed_steady_circle(config):

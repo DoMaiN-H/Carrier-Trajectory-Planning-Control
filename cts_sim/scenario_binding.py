@@ -291,6 +291,8 @@ def build_planner_config(root: Path = ROOT, *, w_D: float | None = None, **overr
         w_T=float(cost["w_T"]),
         w_G=float(cost["w_G"]),
         w_D=float(cost["w_D_default"] if w_D is None else w_D),
+        w_peak=float(cost.get("w_peak_default", 0.0)),
+        w_crit_peak=float(cost.get("w_crit_peak_default", 0.0)),
         max_expansions=int(cfg["max_expansions"]),
         sample_dt=float(cfg["sample_dt_s"]),
         corridor_step_m=float(cfg["corridor_step_m"]),

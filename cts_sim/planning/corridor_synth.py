@@ -8,6 +8,7 @@ from scipy.interpolate import PchipInterpolator
 from scipy.optimize import least_squares
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
 
 from ..config import PlantConfig
 from ..dynamics._terms import wheel_contacts
@@ -16,6 +17,7 @@ from ..dynamics.kinematics import (
 )
 from ..environment.geometry import Scene, SceneSDF
 from .planner import CorridorPath, PlannerConfig, VehicleFootprints, _CorridorLeg, build_smooth_corridor_path
+from .risk_field import SpatialRiskCache
 
 
 def _conservative_clearances(sdf, footprints, plant, states):
@@ -54,16 +56,32 @@ def _integrate(start, steering, step, model):
     return np.stack(states)
 
 
+def _capped_risk(cache, x, y, heading):
+    x = np.clip(x, cache.x[0], cache.x[-1])
+    y = np.clip(y, cache.y[0], cache.y[-1])
+    rho = cache.query_cache(x, y, heading).rho_tilde
+    return np.where(np.isfinite(rho), np.minimum(rho, 1.5), 1.5)
+
+
 class _DeckDistance:
     """Clearance-weighted 8-connected distance to an aligned approach point."""
 
-    def __init__(self, scene, sdf, target, *, clearance_weight):
+    def __init__(self, scene, sdf, target, *, clearance_weight,
+                 risk_cache=None, risk_weight: float = 0.0, repulsion_points=None,
+                 repulsion_weight: float = 0.0, repulsion_sigma: float = 12.0):
+        if (not np.isfinite([risk_weight, repulsion_weight, repulsion_sigma]).all()
+                or min(risk_weight, repulsion_weight) < 0. or repulsion_sigma <= 0.):
+            raise ValueError("Risk and repulsion weights must be finite and nonnegative, with positive sigma")
         xmin, ymin, xmax, ymax = scene.deck.bounds
         self.origin = np.array([xmin, ymin])
         self.spacing = 2.
         nx, ny = 1 + np.ceil((np.array([xmax, ymax]) - self.origin) / self.spacing).astype(int)
         x, y = np.meshgrid(np.arange(nx), np.arange(ny))
         points = self.origin + self.spacing * np.stack((x, y), axis=-1)
+        self.penalty_grid = None
+        if repulsion_points is not None and len(repulsion_points) and repulsion_weight > 0.:
+            distance, _ = cKDTree(repulsion_points).query(points)
+            self.penalty_grid = repulsion_weight * np.exp(-0.5 * (distance / repulsion_sigma)**2)
         edge = sdf.lookup(points, layer="edge", conservative=True)
         solid = sdf.lookup(points, conservative=True)
         clearance = np.minimum(edge, solid)
@@ -77,7 +95,15 @@ class _DeckDistance:
             gap = np.minimum(clearance[a][connected], clearance[b][connected])
             rows.extend((nodes[a][connected], nodes[b][connected]))
             cols.extend((nodes[b][connected], nodes[a][connected]))
-            cost = self.spacing * np.hypot(dx, dy) * (1 + clearance_weight * np.exp(-gap / 4.))
+            multiplier = 1 + clearance_weight * np.exp(-gap / 4.)
+            if self.penalty_grid is not None:
+                multiplier += 0.5 * (self.penalty_grid[a][connected] + self.penalty_grid[b][connected])
+            if risk_cache is not None and risk_weight > 0.:
+                mx, my = (0.5 * (points[a][connected] + points[b][connected])).T
+                forward = _capped_risk(risk_cache, mx, my, np.arctan2(dy, dx))
+                backward = _capped_risk(risk_cache, mx, my, np.arctan2(-dy, -dx))
+                multiplier += risk_weight * np.minimum(forward, backward)**2
+            cost = self.spacing * np.hypot(dx, dy) * multiplier
             weights.extend((cost, cost))
         graph = coo_matrix((np.concatenate(weights), (np.concatenate(rows), np.concatenate(cols))),
                            shape=(nodes.size, nodes.size)).tocsr()
@@ -85,6 +111,16 @@ class _DeckDistance:
         nearest = int(np.argmin(np.where(valid, distance, np.inf)))
         self.grid = dijkstra(graph, indices=nearest).reshape(ny, nx)
         self.target = target
+
+    def local_penalty(self, position) -> float:
+        if self.penalty_grid is None:
+            return 0.
+        coords = (position - self.origin) / self.spacing
+        ny, nx = self.penalty_grid.shape
+        if not (0. <= coords[0] <= nx - 1 and 0. <= coords[1] <= ny - 1):
+            return 0.
+        x, y = np.rint(coords).astype(int)
+        return float(self.penalty_grid[y, x])
 
     def estimate(self, position):
         x, y = np.rint((position - self.origin) / self.spacing).astype(int)
@@ -237,17 +273,25 @@ class _Search:
             self.scene, None, np.concatenate(states), config=cfg, plant=self.plant, exact=True,
         ).feasible
 
-    def search(self, cusp, distance, corridor_id, *, clearance_weight):
+    def search(self, cusp, distance, corridor_id, *, clearance_weight,
+               risk_cache=None, risk_weight: float = 0., repulsion_points=None,
+               repulsion_weight: float = 0., repulsion_sigma: float = 12.,
+               max_expansions: int | None = None):
+        use_risk = risk_cache is not None and risk_weight > 0.
+        use_repulsion = repulsion_points is not None and repulsion_weight > 0.
         tangent = heading(cusp[2])
         guide = _DeckDistance(self.scene, self.sdf, cusp[:2] - 13. * tangent,
-                              clearance_weight=clearance_weight)
+                              clearance_weight=clearance_weight, risk_cache=risk_cache,
+                              risk_weight=risk_weight, repulsion_points=repulsion_points,
+                              repulsion_weight=repulsion_weight, repulsion_sigma=repulsion_sigma)
         serial = count()
         start = self.prefix.evaluate(self.initial)[0]
         initial_controls = ((self.initial, 0.),)
         lateral_axis = np.array([-tangent[1], tangent[0]])
         offset = cusp[:2] - start[:2]
         along = offset @ tangent
-        if (8. <= along <= 49. and abs(offset @ lateral_axis) <= .8 * along
+        if (not (use_risk or use_repulsion)
+                and 8. <= along <= 49. and abs(offset @ lateral_axis) <= .8 * along
                 and abs(wrap_angle(start[2] + start[3] - cusp[2] - cusp[3])) < .50):
             direct = self._finish(initial_controls, cusp, distance, corridor_id)
             if direct is not None:
@@ -259,7 +303,8 @@ class _Search:
         fraction = np.minimum(1., steps / self.ramp)
         ramp = (fraction**2 * (3 - 2*fraction))[:, None]
         max_travel = self.max_length - distance * max(self.config.speed_primitives) / abs(min(self.config.speed_primitives))
-        while queue and len(settled) < self.config.max_expansions:
+        limit = self.config.max_expansions if max_expansions is None else max_expansions
+        while queue and len(settled) < limit:
             _, _, cost, state, controls = heappop(queue)
             u, steer = controls[-1]
             key = (*np.rint(state[:2] / 2.).astype(int), round(wrap_angle(state[2]) / .21),
@@ -282,9 +327,18 @@ class _Search:
             allowed = self.steers[np.abs(self.steers - steer) * 1.5 <= self.rate_bound * self.ramp]
             rollouts = _integrate(state, steer + ramp * (allowed - steer), self.step / 4., self.model)
             clear = self.feasible(rollouts[1:], reserve=.12).all(axis=0)
+            if not np.any(clear):
+                continue
+            if use_risk:
+                rx, ry, rpsi, _ = np.moveaxis(rollouts[1:, clear], -1, 0)
+                risk_penalty = risk_weight * np.mean(_capped_risk(risk_cache, rx, ry, rpsi)**2, axis=0)
+            else:
+                risk_penalty = np.zeros(np.count_nonzero(clear))
             solid, edge = self.gaps(rollouts[-1])
             gap = np.minimum(solid.min(axis=-1), edge.min(axis=-1))
-            for following, target, clearance in zip(rollouts[-1, clear], allowed[clear], gap[clear]):
+            for following, target, clearance, penalty in zip(
+                rollouts[-1, clear], allowed[clear], gap[clear], risk_penalty,
+            ):
                 remaining = guide.estimate(following[:2])
                 position = cusp[:2] - following[:2]
                 if position @ tangent > 0 and abs(position @ lateral_axis) < 5.:
@@ -292,8 +346,12 @@ class _Search:
                     remaining = min(remaining + 13., np.linalg.norm(position) + 17.*angle)
                 else:
                     remaining += 13.
-                edge_cost = self.step * (1. + .10*abs(target)/self.steers[-1]
-                                         + clearance_weight * np.exp(-clearance / 2.))
+                multiplier = 1. + .10*abs(target)/self.steers[-1] + clearance_weight * np.exp(-clearance / 2.)
+                if use_risk:
+                    multiplier += penalty
+                if use_repulsion:
+                    multiplier += guide.local_penalty(following[:2])
+                edge_cost = self.step * multiplier
                 total = cost + edge_cost
                 path = (*controls, (u + self.step, target))
                 heappush(queue, (total + 1.65*remaining, next(serial), total, following, path))
@@ -332,17 +390,60 @@ def synthesize_corridor_paths(
     cusps = list(search.reverse_cusps())
     corridors = []
     x_gate = None
+    repulsion_points = []
     for cusp, distance in cusps:
-        candidate = search.search(cusp, distance, f"{corridor_id_prefix}_{len(corridors) + 1}",
-                                  clearance_weight=.40 if not corridors else 1.)
-        if candidate is None:
-            continue
-        gate = _shared_gate([*corridors, candidate])
+        corridor_id = f"{corridor_id_prefix}_{len(corridors) + 1}"
+        candidate, gate = None, None
+        if corridors:
+            candidate = search.search(cusp, distance, corridor_id, clearance_weight=.60,
+                                      repulsion_points=np.concatenate(repulsion_points),
+                                      repulsion_weight=1.2, repulsion_sigma=12.)
+            if candidate is not None:
+                gate = _shared_gate([*corridors, candidate])
+        if gate is None:
+            candidate = search.search(cusp, distance, corridor_id, clearance_weight=.40 if not corridors else 1.)
+            if candidate is not None:
+                gate = _shared_gate([*corridors, candidate])
         if gate is not None:
             corridors.append(candidate)
             x_gate = gate
+            leg = candidate.forward
+            samples = np.linspace(.15 * leg.length, .85 * leg.length, 1 + int(np.ceil(.70 * leg.length)))
+            repulsion_points.append(leg.evaluate(samples)[0][:, :2])
         if len(corridors) == max_corridors:
             break
     if x_gate is None:
         raise ValueError("No collision-free, kinematically feasible forward/reverse corridor found")
     return tuple(corridors), x_gate
+
+
+def synthesize_risk_guided_corridor(
+    scene: Scene, sdf: SceneSDF, footprints: VehicleFootprints, plant_config: PlantConfig,
+    start_pose: np.ndarray, goal_pose: np.ndarray, risk_cache: SpatialRiskCache | None,
+    *, planner_config: PlannerConfig | None = None, risk_weight: float = 3.0,
+    corridor_id: str = "risk_guided", existing_corridors: tuple[CorridorPath, ...] = (),
+    max_expansions: int | None = None, max_cusps: int = 4,
+) -> tuple[CorridorPath | None, float | None]:
+    """Search for a certified corridor using a checkpoint's static adhesion risk."""
+    start, goal = np.asarray(start_pose, dtype=float), np.asarray(goal_pose, dtype=float)
+    if start.shape != (4,) or goal.shape != (4,) or not np.isfinite([start, goal]).all():
+        raise ValueError("Start and goal must be finite four-coordinate M-frame poses")
+    if not np.isfinite(risk_weight) or risk_weight < 0.:
+        raise ValueError("risk_weight must be finite and nonnegative")
+    if not isinstance(max_cusps, int) or max_cusps < 1:
+        raise ValueError("max_cusps must be a positive integer")
+    if risk_cache is None or risk_weight == 0.:
+        return None, None
+    config = PlannerConfig() if planner_config is None else planner_config
+    search = _Search(scene, sdf, footprints, plant_config, config, start, goal)
+    if not search.feasible(np.stack((start, goal))).all():
+        return None, None
+    cusps = list(search.reverse_cusps())
+    for cusp, distance in cusps[:max_cusps]:
+        candidate = search.search(cusp, distance, corridor_id, clearance_weight=.40,
+                                  risk_cache=risk_cache, risk_weight=risk_weight, max_expansions=max_expansions)
+        if candidate is not None:
+            gate = _shared_gate([*existing_corridors, candidate])
+            if gate is not None:
+                return candidate, gate
+    return None, None

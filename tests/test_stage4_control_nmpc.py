@@ -256,7 +256,7 @@ def corridor(vehicle):
     stage, plan = _out_and_back(vehicle, wait=0.5)
     snapshot = stage.solve(plan)
     assert snapshot.success, snapshot.failure_reason
-    motion = M_dir(SeaState(2.5, 7.5), 1729, np.deg2rad(45))
+    motion = M_dir(SeaState(1.2, 7.5), 1729, np.deg2rad(45))
     # All training samples precede the decision at t=500 s.
     predictor = DirectVARPredictor(p=16, alpha=1e-7, max_horizon=16)
     predictor.fit(motion.sample_at(np.arange(0., 495., 0.25)))

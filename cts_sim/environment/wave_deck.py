@@ -1,6 +1,7 @@
 """Periodic wave synthesis and one-way kinematic surface excitation."""
 
 from dataclasses import dataclass, field
+from math import sqrt
 from typing import Iterable
 
 import numpy as np
@@ -144,14 +145,18 @@ def _grid_size(period, step):
     return count
 
 
-def _synthesis(sea, seed, period, dt_s):
+def _synthesis_grid(seed, period, dt_s):
     n = _grid_size(period, dt_s) // 2 - 1
     dw = 2 * np.pi / period
     omega = dw * np.arange(1, n + 1)
     rng = np.random.Generator(np.random.PCG64(seed))
     phase = rng.uniform(0.0, 2 * np.pi, n)
-    amplitude_squared = 2 * ittc_spectrum(omega, sea) * dw
-    return rng, omega, amplitude_squared, np.exp(1j * phase)
+    return rng, omega, dw, np.exp(1j * phase)
+
+
+def _synthesis(sea, seed, period, dt_s):
+    rng, omega, dw, phase = _synthesis_grid(seed, period, dt_s)
+    return rng, omega, 2 * ittc_spectrum(omega, sea) * dw, phase
 
 
 def M_uni(sea: SeaState, seed: int, *, active_channels: Iterable[str] = CHANNELS,
@@ -169,23 +174,78 @@ def M_uni(sea: SeaState, seed: int, *, active_channels: Iterable[str] = CHANNELS
     )), frozenset(active_channels))
 
 
-def M_dir(sea: SeaState, seed: int, chi: float, *, active_channels: Iterable[str] = CHANNELS,
-          protocol: DirTransferConfig | None = None):
-    """Synthesize directional motion with encounter angle chi in radians."""
-    if not np.isfinite(chi):
-        raise ValueError("Encounter angle must be finite")
-    protocol = load_wave_protocol().dir if protocol is None else protocol
-    period = protocol.period_s
-    rng, omega, power, phase = _synthesis(sea, seed, period, protocol.dt_s)
-    eta = np.sqrt(power * rng.exponential(1.0, len(omega))) * phase
-    direction = chi + rng.normal(0.0, np.deg2rad(protocol.directional_spread_std_deg), len(omega))
+def carrier_rao_natural_frequencies(protocol: DirTransferConfig) -> tuple[float, float, float]:
+    """Return the roll, pitch and heave natural frequencies in rad/s."""
+    hull, roll, pitch, heave = protocol.vessel_hull, protocol.roll, protocol.pitch, protocol.heave
+    g = protocol.gravity_m_s2
+    scale = sqrt(hull.waterplane_coeff_Cw)
+    beam, length = scale * hull.beam_ref_m, scale * hull.length_ref_m
+    displacement_kg = 1000 * hull.displacement_t
+    return (
+        sqrt(g * roll.GM_T_m / ((1 + roll.added_inertia_ratio_phi) * (roll.c_phi * beam)**2)),
+        sqrt(g * pitch.GM_L_m / ((1 + pitch.added_inertia_ratio_theta) * (pitch.c_theta * length)**2)),
+        sqrt(protocol.seawater_density_kg_m3 * g * (length * beam)
+             / ((1 + heave.added_mass_ratio_z) * displacement_kg)),
+    )
+
+
+def _intrinsic_frequencies(omega_e: np.ndarray, alpha_e: float) -> tuple[np.ndarray, np.ndarray]:
+    if abs(alpha_e) <= 1e-12:
+        return omega_e, np.ones_like(omega_e)
+    discriminant = 1 + 4 * alpha_e * omega_e
+    # Following seas use the primary branch and omit bins near or beyond its fold.
+    valid = discriminant > 1e-6
+    root = np.sqrt(np.where(valid, discriminant, 1.0))
+    return np.where(valid, 2 * omega_e / (1 + root), 0.0), np.where(valid, 1 / root, 0.0)
+
+
+def _carrier_rao(s: np.ndarray, k: np.ndarray, omega_n: float, damping: float,
+                 smith_length: float, tau: float, gain: float) -> np.ndarray:
+    return (gain * np.exp(-k * smith_length) * omega_n**2
+            / ((s**2 + 2 * damping * omega_n * s + omega_n**2) * (1 + tau * s)))
+
+
+def _legacy_directional_motion(eta: np.ndarray, omega: np.ndarray, direction: np.ndarray,
+                               protocol: DirTransferConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     s = 1j * omega
     ratio = omega / protocol.roll_omega_r_rad_s
-    return DeckMotionTrajectory(period, np.column_stack((
-        eta,
+    return (
         eta * protocol.heave_K / (1 + protocol.heave_tau_z_s * s)**2,
         eta * (-1j * np.sin(direction)) * np.deg2rad(protocol.roll_K_phi_deg) * ratio
         / ((1 - ratio**2 + (2j * protocol.roll_zeta_r) * ratio) * (1 + protocol.roll_tau_roll_lp_s * s)),
         eta * (-s * np.cos(direction)) * np.deg2rad(protocol.pitch_K_theta_deg) * protocol.pitch_tau_theta_s
         / (1 + protocol.pitch_tau_theta_s * s)**3,
-    )), frozenset(active_channels))
+    )
+
+
+def M_dir(sea: SeaState, seed: int, chi: float, *, active_channels: Iterable[str] = CHANNELS,
+          protocol: DirTransferConfig | None = None) -> DeckMotionTrajectory:
+    """Synthesize directional motion with encounter angle chi in radians."""
+    if not np.isfinite(chi):
+        raise ValueError("Encounter angle must be finite")
+    protocol = load_wave_protocol().dir if protocol is None else protocol
+    period = protocol.period_s
+    rng, omega_e, dw_e, phase = _synthesis_grid(seed, period, protocol.dt_s)
+    carrier_rao = protocol.model_type == "carrier_rao"
+    if carrier_rao:
+        alpha_e = protocol.ship_speed_m_s * np.cos(chi) / protocol.gravity_m_s2
+        omega, jacobian = _intrinsic_frequencies(omega_e, alpha_e)
+        power = 2 * (ittc_spectrum(omega, sea) * jacobian) * dw_e
+    else:
+        power = 2 * ittc_spectrum(omega_e, sea) * dw_e
+    eta = np.sqrt(power * rng.exponential(1.0, len(omega_e))) * phase
+    direction = chi + rng.normal(0.0, np.deg2rad(protocol.directional_spread_std_deg), len(omega_e))
+    if carrier_rao:
+        w_phi, w_theta, w_z = carrier_rao_natural_frequencies(protocol)
+        heave, roll, pitch = protocol.heave, protocol.roll, protocol.pitch
+        k, s = omega**2 / protocol.gravity_m_s2, 1j * omega_e
+        z = eta * _carrier_rao(s, k, w_z, heave.xi_z, heave.smith_depth_z_m, heave.tau_lp_z_s, heave.gain_z)
+        phi = eta * (-1j * k * np.sin(direction)) * _carrier_rao(
+            s, k, w_phi, roll.xi_phi, roll.smith_depth_phi_m, roll.tau_lp_phi_s, roll.gain_phi,
+        )
+        theta = eta * (-1j * k * np.cos(direction)) * _carrier_rao(
+            s, k, w_theta, pitch.xi_theta, pitch.smith_length_theta_m, pitch.tau_lp_theta_s, pitch.gain_theta,
+        )
+    else:
+        z, phi, theta = _legacy_directional_motion(eta, omega_e, direction, protocol)
+    return DeckMotionTrajectory(period, np.column_stack((eta, z, phi, theta)), frozenset(active_channels))
