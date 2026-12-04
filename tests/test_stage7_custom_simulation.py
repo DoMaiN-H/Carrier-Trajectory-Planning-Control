@@ -694,6 +694,8 @@ def test_ss5_planning_synthesizes_risk_guided_corridor_and_avoids_crest(monkeypa
     def evaluate(mission, modes):
         route = missions[mission]
         bundle = binding.build_custom_deck_bundle(route["start"], route["goal"])
+        assert bundle.allow_risk_corridor is (mission == "R5_P02_T02")
+        bundle = replace(bundle, scene_id=mission)
         for mode in modes:
             trial = runner.TrialSpec(mission, "Track_A", bundle.scene_id, mode, mode, "C0_mean",
                                      5, "r3", seeds[5], 45., 120., .6, cfg.w_D)

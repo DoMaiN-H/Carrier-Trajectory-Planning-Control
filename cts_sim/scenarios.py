@@ -27,3 +27,4 @@ class ScenarioBundle:
     wave_headings_deg: tuple[float, ...]
     goal_pose: tuple[float, ...] | np.ndarray | None
     sdf_resolution: float
+    allow_risk_corridor: bool = False

@@ -718,7 +718,7 @@ def build_custom_deck_bundle(
         return endpoint.station_id or f"E{endpoint.p_E[0]:g},{endpoint.p_E[1]:g},{endpoint.psi_A_deg:g},{endpoint.beta_deg:g}"
 
     return ScenarioBundle(f"CUSTOM_{tag(start)}_{tag(goal)}", scene, sdf, footprints, plant, frame,
-                          corridors, gate, headings, goal.pose_M, resolution)
+                          corridors, gate, headings, goal.pose_M, resolution, allow_risk_corridor=True)
 
 
 def build_custom_station_overlays(

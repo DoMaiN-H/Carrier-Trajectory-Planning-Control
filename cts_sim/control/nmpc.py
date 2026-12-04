@@ -376,7 +376,19 @@ class ImplicitRadauNMPC:
             rate = cfg.delta_rate_max * dt
             steering = np.clip(ref.u[k, 1], max(-cfg.delta_max, previous_u[1] - rate),
                                min(cfg.delta_max, previous_u[1] + rate))
-            command = np.array((np.clip(-cfg.hold_brake_gain * x[4], -cfg.F_d_max, cfg.F_d_max), steering))
+            drive = -cfg.hold_brake_gain * x[4]
+            if (preview is not None and np.ndim(preview) == 2
+                    and preview.shape[0] >= 1 and preview.shape[1] == 9
+                    and np.isfinite(preview[0]).all()):
+                try:
+                    drift = float(self.model.rhs_fn(x, np.array((0., steering)), preview[0])[0][4])
+                    mass = self.model.config.tractor.mass + self.model.config.trailer.mass
+                    if np.isfinite(drift):
+                        brake_gain = max(cfg.hold_brake_gain, mass / max(2.0 * dt, 1e-3))
+                        drive = -brake_gain * x[4] - mass * drift
+                except RuntimeError:
+                    pass
+            command = np.array((np.clip(drive, -cfg.F_d_max, cfg.F_d_max), steering))
             predicted = np.r_[x[:4], np.zeros(4)]
             return _ControlStep(command, True, 0., 0., perf_counter() - started, False, False,
                                 self._next_augmented_error(predicted, command, k))
@@ -590,7 +602,10 @@ def run_closed_loop_tracking(plant, scene, footprints, snapshot, deck_motion, mo
             predicted_error = body_projected_error_8d(prediction, ref.x8[k+1], cfg.state_error_scales)
         else:
             n = controller.horizon(k)
-            preview = previewer.preview(ref.t[k], n, durations=np.diff(ref.t[k:k+n+1]))
+            if n == 0:
+                preview = previewer.preview(ref.t[k], 1, durations=(dt,))
+            else:
+                preview = previewer.preview(ref.t[k], n, durations=np.diff(ref.t[k:k+n+1]))
             step = controller.command(x8[k], k, previous_u, preview)
             command, hold = step.u, step.hold
             value[k], sigma[k], elapsed[k] = step.V_star, step.slack_max, step.solve_time_s
@@ -602,7 +617,7 @@ def run_closed_loop_tracking(plant, scene, footprints, snapshot, deck_motion, mo
                 eta[k] = np.linalg.norm(preview - np.vstack((old, extension)))
                 if not (failed[k] or failed[k-1] or fallback[k] or fallback[k-1]):
                     delta_value[k] = value[k] - value[k-1]
-            previous_preview = preview
+            previous_preview = preview if n else np.empty((0, 9))
         inputs[k] = previous_u = command
         plant_dt = plant.config.dt
         count = max(1, int(np.ceil(dt / plant_dt - 1e-10)))

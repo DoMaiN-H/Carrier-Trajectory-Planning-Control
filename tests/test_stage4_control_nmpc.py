@@ -443,6 +443,43 @@ def test_riccati_eigenvalues_decrease_margin_and_tail(corridor, monkeypatch):
     assert (np.abs(snapshot.x8[certificate.tail_mask, 4]) < cfg.v_ctrl_min).all()
 
 
+def test_hold_brake_uses_causal_deck_feedforward(corridor):
+    stage, _, snapshot, motion, predictor = corridor
+    config = NMPCConfig()
+    controller = ImplicitRadauNMPC(stage.model, snapshot, stage.footprints, config)
+    k = next(segment.start for segment in snapshot.segments if segment.phase == "hold")
+    assert controller.horizon(k) == 0
+    x = snapshot.x8[k].copy()
+    x[4] = .025
+    previous_u = snapshot.u[k-1]
+    damping = -config.hold_brake_gain * x[4]
+    t_k = snapshot.t[k]
+    dt = snapshot.t[k+1] - t_k
+    deck = np.array([list(vars(DeckState(theta=.08)).values())])
+    step = controller.command(x, k, previous_u, deck)
+    drift = float(stage.model.rhs_fn(x, [0., step.u[1]], deck[0])[0][4])
+    mass = stage.plant.tractor.mass + stage.plant.trailer.mass
+    assert drift > 0.
+    brake_gain = max(config.hold_brake_gain, mass / max(2.0 * dt, 1e-3))
+    assert brake_gain > config.hold_brake_gain
+    expected_drive = np.clip(-brake_gain * x[4] - mass * drift, -config.F_d_max, config.F_d_max)
+    assert step.u[0] == pytest.approx(expected_drive)
+    assert float(stage.model.rhs_fn(x, step.u, deck[0])[0][4]) < 0.
+    assert step.hold and not step.used_fallback and not step.solver_failed
+    assert step.V_star == step.slack_max == 0.
+    for missing in (np.empty((0, 9)), None):
+        legacy = controller.command(x, k, previous_u, missing)
+        assert legacy.u[0] == pytest.approx(damping)
+        assert float(stage.model.rhs_fn(x, legacy.u, deck[0])[0][4]) > 0.
+
+    commands = []
+    for source in (motion, _MutatedFuture(motion, t_k)):
+        provider = DeckPreviewProvider(ControllerMode.C1, source, predictor=predictor, H_d=3.)
+        preview = provider.preview(t_k, 1, durations=(dt,))
+        commands.append(controller.command(x, k, previous_u, preview).u)
+    np.testing.assert_array_equal(*commands)
+
+
 def test_causal_preview_nodes_and_forecast_transition(corridor):
     _, _, snapshot, motion, predictor = corridor
     time = snapshot.t[3]
@@ -530,6 +567,8 @@ def test_tracking_ladder_on_one_snapshot_and_future_mutation(corridor):
         assert not result.collided and not result.deck_violated and not result.offload_events
         assert np.any(result.hold_engaged & (result.phase == "hold")), mode
         assert not result.hold_failed, mode
+        first_reverse = next(segment.start for segment in snapshot.segments if segment.phase == "reverse")
+        assert result.eta_norm[first_reverse] == 0.
         for field in ("xi_norm", "eta_norm", "V_star", "delta_V_star", "rho_wheel_max",
                       "wheel_loads_6", "terminal_e_p_m", "terminal_e_psi_deg"):
             assert np.isfinite(getattr(result, field)).all(), (mode, field)

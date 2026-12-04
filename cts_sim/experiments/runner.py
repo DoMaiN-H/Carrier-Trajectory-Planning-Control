@@ -254,7 +254,8 @@ def _plan_trial(bundle, spec, *, planner_config, predictor, H_d, sea_states, fro
     config = replace(planner_config, w_D=spec.w_D)
     planner = HomotopySTDPPlanner(bundle.scene, plant, bundle.footprints, config, sdf=sdf)
     rg = load_frozen_params()["planner_hybrid_astar"].get("risk_guided_corridor", {})
-    augment = (bool(rg.get("enabled_for_custom_scenes", False)) and bundle.scene_id.startswith("CUSTOM_")
+    augment = (bool(rg.get("enabled_for_custom_scenes", False))
+               and bool(getattr(bundle, "allow_risk_corridor", False))
                and mode in (RiskMode.P0, RiskMode.P_env, RiskMode.P1))
     replanner = ThreeCheckpointReplanner(planner, frame, mode, predictor, H_d,
                                         dt=history_dt, window_s=history_window_s, quantile=risk_quantile,
