@@ -625,14 +625,25 @@ def test_mission_suite_config_and_heading_jobs():
         ("R4_S03_T04", "S03", "T04"),
         ("R5_P02_T02", "P02", "T02"),
         ("R6_T04_S04", "T04", "S04"),
+        ("R7_P01_S02", "P01", "S02"),
+        ("R8_P09_S05", "P09", "S05"),
+        ("R9_P13_S08", "P13", "S08"),
+        ("R10_P15_S06", "P15", "S06"),
     ]
+    p_to_s = [mission for mission in missions
+              if mission["start"].startswith("P") and mission["goal"].startswith("S")]
+    assert [mission["id"] for mission in p_to_s] == [
+        "R3_P05_S03", "R7_P01_S02", "R8_P09_S05", "R9_P13_S08", "R10_P15_S06",
+    ]
+    assert len({mission["start"] for mission in p_to_s}) == 5
+    assert len({mission["goal"] for mission in p_to_s}) == 5
     assert args.figure_sea_state == 5 and args.dpi == 300
     assert args.formats == ["png", "pdf"] and args.fast_predictor
     assert args.snapshot_source == "P_flat"
     assert args.controllers == ("C_kin", "C0_zoh", "C0_mean", "C1")
     assert tuple(args.track_a_groups) == ("P_flat+C0_mean", "P_env+C0_mean", "P1+C1")
     jobs = run_mission_suite._build_jobs(missions, args, seeds, binding.build_planner_config().w_D)
-    assert len({job.trial_id for job in jobs}) == len(jobs) == 84
+    assert len({job.trial_id for job in jobs}) == len(jobs) == 132
     assert {job.sea_state for job in jobs} == {4, 5, 6}
     reverse = [job for job in jobs if job.chi_deg == -45.]
     assert len(reverse) == 12 and {job.scene_id for job in reverse} == {"R1_T03_P07"}
@@ -653,9 +664,11 @@ def test_mission_suite_corridors_and_active_occupancy(mission):
     assert bundle.scene.solids.equals(shapely.union_all([island, *(item.polygon for item in occupied)]))
     if mission["id"] == "R1_T03_P07":
         assert bundle.scene_id == "M1_T03_P07"
+        assert bundle.allow_risk_corridor is False
         assert {corridor.corridor_id for corridor in bundle.corridors} == {"port_north", "starboard_south"}
-    if mission["id"] == "R3_P05_S03":
-        assert bundle.scene_id == "CUSTOM_P05_S03"
+    else:
+        assert bundle.scene_id == f"CUSTOM_{start}_{goal}"
+        assert bundle.allow_risk_corridor is True
     cfg = binding.build_planner_config()
     assert cfg.d_safe == cfg.d_edge == .80
     assert bundle.corridors
@@ -669,6 +682,33 @@ def test_mission_suite_corridors_and_active_occupancy(mission):
         assert exact.feasible
         solid, edge = _conservative_clearances(bundle.sdf, bundle.footprints, bundle.plant_config, poses)
         assert solid.min() >= cfg.d_safe and edge.min() >= cfg.d_edge
+
+
+def test_new_p_to_s_ss5_planning_differentiation():
+    _, missions, seeds = run_mission_suite._parse_args([
+        "--missions", "R10_P15_S06", "--sea-states", "5",
+    ])
+    mission, = missions
+    bundle = binding.build_custom_deck_bundle(mission["start"], mission["goal"])
+    bundle = replace(bundle, scene_id="R10_P15_S06")
+    assert bundle.allow_risk_corridor is True
+    cfg = binding.build_planner_config()
+    predictor, horizon = runner.fit_deck_predictor_9d(5, 45.0, fast=True)
+    plans = {}
+    for mode in ("P_flat", "P_env", "P1"):
+        trial = runner.TrialSpec(f"{bundle.scene_id}_{mode}", "Track_A", bundle.scene_id,
+                                 mode, mode, "C0_mean", 5, "r3", seeds[5], 45.0, 120.0, 0.60, cfg.w_D)
+        plan, *_ = runner._plan_trial(
+            bundle, trial, planner_config=cfg, predictor=predictor, H_d=horizon, sea_states=None, frozen=False,
+            history_dt=runner._HISTORY_DT, history_window_s=runner._HISTORY_S,
+            risk_quantile=runner._PREDICTOR_DEFAULTS.causal_envelope_quantile,
+        )
+        assert plan.success is True, (mode, plan.failure_reason)
+        plans[mode] = plan
+
+    assert plans["P_flat"].corridor_id != "risk_guided"
+    assert plans["P1"].corridor_id == "risk_guided"
+    assert plans["P1"].wait_time_switch_s > 0.0
 
 
 def test_ss5_planning_synthesizes_risk_guided_corridor_and_avoids_crest(monkeypatch):

@@ -97,8 +97,9 @@ produce three separate figures under `OUTPUT_DIR` when saving is enabled.
 
 ## Mission Suite
 
-Run `python scripts/run_mission_suite.py` to benchmark the six station pairs in
+Run `python scripts/run_mission_suite.py` to benchmark the ten station pairs in
 [`configs/mission_suite.json`](configs/mission_suite.json) at SS4, SS5, and SS6.
+Five `P → S` support transfers cover all five deck parking zones.
 Track A evaluates planner–controller combinations. Track B replays the four
 controllers on a shared `P_flat` reference for each waveform. Edit the **顶部配置区**
 in [`scripts/run_mission_suite.py`](scripts/run_mission_suite.py) or use `--help`

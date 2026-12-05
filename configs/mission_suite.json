@@ -49,6 +49,30 @@
       "title_zh": "T04→S04 前区返中段转运",
       "title_en": "T04→S04 Forward-to-Mid Return",
       "wave_headings_deg": [45.0]
+    },
+    {
+      "id": "R7_P01_S02", "start": "P01", "goal": "S02",
+      "title_zh": "P01→S02 岛后绕行保障转运",
+      "title_en": "P01→S02 Aft-Island to Support Transfer",
+      "wave_headings_deg": [45.0]
+    },
+    {
+      "id": "R8_P09_S05", "start": "P09", "goal": "S05",
+      "title_zh": "P09→S05 左舷跨甲板保障转运",
+      "title_en": "P09→S05 Port Cross-Deck Support Transfer",
+      "wave_headings_deg": [45.0]
+    },
+    {
+      "id": "R9_P13_S08", "start": "P13", "goal": "S08",
+      "title_zh": "P13→S08 中部紧致回转保障转运",
+      "title_en": "P13→S08 Central-Cluster Tight Support Transfer",
+      "wave_headings_deg": [45.0]
+    },
+    {
+      "id": "R10_P15_S06", "start": "P15", "goal": "S06",
+      "title_zh": "P15→S06 舰艏返中段保障转运",
+      "title_en": "P15→S06 Bow-Starboard Return to Support",
+      "wave_headings_deg": [45.0]
     }
   ]
 }
